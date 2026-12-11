@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'core/navigation/app_shell.dart';
 import 'core/theme/app_theme.dart';
-import 'core/theme/theme_preview_screen.dart';
 
 void main() {
   runApp(const CueSheetApp());
@@ -40,10 +40,7 @@ class _CueSheetAppState extends State<CueSheetApp> {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: _themeMode,
-      home: ThemePreviewScreen(
-        isDarkMode: isDarkMode,
-        onToggleTheme: _toggleTheme,
-      ),
+      home: AppShell(isDarkMode: isDarkMode, onToggleTheme: _toggleTheme),
     );
   }
 }

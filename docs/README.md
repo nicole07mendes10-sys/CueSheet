@@ -8,7 +8,7 @@ Welcome to the living documentation for **CueSheet**. Every working core feature
 | :--- | :--- | :--- | :--- |
 | **Theme & Design System** | [`docs/features/theme.md`](./features/theme.md) | Warm editorial Light/Dark themes (`Asul` & `Plus Jakarta Sans`) | Implemented |
 | **Authentication** | `docs/features/auth.md` | Sign-in, session persistence, and secure config loading | Planned |
-| **Hymnbook** | `docs/features/hymnbook.md` | Hymn browsing, search, and lyric sheet presentation | Planned |
+| **Hymnbook** | [`docs/features/hymnbook.md`](./features/hymnbook.md) | Hymn browsing, search, and lyric sheet presentation | Implemented |
 | **Chords** | `docs/features/chords.md` | Chord parsing, inline alignment, and transposition | Planned |
 | **Setlists** | `docs/features/setlists.md` | Creating, ordering, and presenting worship/rehearsal setlists | Planned |
 | **Audio** | `docs/features/audio.md` | Audio track playback and rehearsal controls | Planned |

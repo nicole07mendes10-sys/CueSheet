@@ -10,7 +10,7 @@ Every core feature in CueSheet has living documentation under [`docs/features/`]
 | :--- | :--- | :--- |
 | **Theme & Design System** | [`docs/features/theme.md`](./docs/features/theme.md) | Implemented |
 | **Authentication** | `docs/features/auth.md` | Planned |
-| **Hymnbook** | `docs/features/hymnbook.md` | Planned |
+| **Hymnbook** | [`docs/features/hymnbook.md`](./docs/features/hymnbook.md) | Implemented |
 | **Chords** | `docs/features/chords.md` | Planned |
 | **Setlists** | `docs/features/setlists.md` | Planned |
 | **Audio** | `docs/features/audio.md` | Planned |
