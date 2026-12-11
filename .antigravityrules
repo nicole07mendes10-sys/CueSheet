@@ -1,0 +1,48 @@
+# CueSheet Engineering Rules
+
+These rules are mandatory for all code, documentation, and commits in the CueSheet Flutter repository.
+
+## 1. Architecture & Code Quality
+- Use a feature-first clean architecture under `lib/`:
+  - `lib/core/theme/` — Editorial theme definitions, color tokens, typography, and light/dark `ThemeData`.
+  - `lib/core/constants/` — App-wide constants, configuration keys, and shared enums/routes.
+  - `lib/features/auth/` — Authentication flows, session handling, and auth UI.
+  - `lib/features/hymnbook/` — Hymn browsing, search, lyrics/chord sheet display, and transposition/chord rendering.
+  - `lib/features/setlists/` — Setlist creation, ordering, editing, and cue management.
+  - `lib/features/audio/` — Audio playback, backing tracks, and rehearsal controls.
+- Keep files small, focused, and modular. Split large widgets and services into single-responsibility files.
+- Enforce strict Dart typing everywhere: **never use `dynamic`** (use explicit types, generics, sealed classes, or `Object?` with safe pattern matching where needed).
+
+## 2. Design System
+- Follow a warm editorial aesthetic powered by `google_fonts`:
+  - **`Asul`** for headings and hymn titles.
+  - **`Plus Jakarta Sans`** for body copy, chords, metadata, and UI controls.
+- Every UI component and screen must support **both Light and Dark themes** via semantic `ThemeData` / `ColorScheme` / theme tokens rather than hardcoded colors.
+
+## 3. Living Feature Documentation (`docs/`)
+- Every working core feature **must** have a dedicated Markdown file under `docs/features/`:
+  - `docs/features/theme.md`
+  - `docs/features/auth.md`
+  - `docs/features/hymnbook.md`
+  - `docs/features/chords.md`
+  - `docs/features/setlists.md`
+  - `docs/features/audio.md`
+- Maintain an up-to-date overview index in both `docs/README.md` and the root `README.md`.
+- Whenever a feature is created or updated, update its corresponding `docs/features/<feature>.md` (and indexes if needed) **in the same task** with these four required sections:
+  1. **Purpose & User Flow** (step-by-step)
+  2. **Key Widgets, State, and Data Models**
+  3. **Edge Cases & Error Handling**
+  4. **Verification Checklist**
+
+## 4. Git & Commit Discipline
+- Every commit message must follow **Conventional Commits**: `type(scope): concise summary`
+  - Examples:
+    - `docs(rules): add project rules and feature doc conventions`
+    - `feat(theme): add Asul and Plus Jakarta Sans editorial theme`
+    - `docs(theme): document light and dark design system flows`
+- **Never commit directly** without first presenting the diff for user review and approval.
+
+## 5. Security & Secrets Safety
+- **Never hardcode Supabase URLs, anon keys, service keys, or any secrets in Dart files.**
+- Read runtime configuration via `--dart-define` (e.g., `String.fromEnvironment(...)`) or `.env` files.
+- Ensure `.env` (and `.env.*` variants, excluding optional `.env.example`) remains listed in `.gitignore`.
