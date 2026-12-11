@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/hymnbook/application/hymnbook_controller.dart';
 import '../../features/hymnbook/presentation/hymnbook_screen.dart';
+import '../../features/setlists/application/setlist_controller.dart';
+import '../../features/setlists/presentation/setlists_screen.dart';
 
 /// Top-level navigation shell hosting CueSheet's core feature tabs and
-/// shared [HymnbookController].
+/// shared [HymnbookController] and [SetlistController].
 class AppShell extends StatefulWidget {
   /// Creates the [AppShell].
   const AppShell({
@@ -29,6 +31,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   final HymnbookController _hymnbookController = HymnbookController();
+  final SetlistController _setlistController = SetlistController();
   int _selectedIndex = 0;
   late bool _isAdminMode = widget.initialAdminMode;
 
@@ -40,6 +43,7 @@ class _AppShellState extends State<AppShell> {
   @override
   void dispose() {
     _hymnbookController.dispose();
+    _setlistController.dispose();
     super.dispose();
   }
 
@@ -131,14 +135,13 @@ class _AppShellState extends State<AppShell> {
           children: <Widget>[
             HymnbookScreen(
               controller: _hymnbookController,
+              setlistController: _setlistController,
               isAdminMode: _isAdminMode,
             ),
-            const _StagePlaceholderTab(
-              icon: Icons.queue_music_outlined,
-              stageLabel: 'Stage 2',
-              title: 'Service Setlists',
-              description:
-                  'Organize Sunday worship orders, transpose cues, and share rehearsal lists with your choir.',
+            SetlistsScreen(
+              setlistController: _setlistController,
+              hymnbookController: _hymnbookController,
+              isAdminMode: _isAdminMode,
             ),
           ],
         ),
@@ -162,78 +165,6 @@ class _AppShellState extends State<AppShell> {
             label: 'Setlists',
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _StagePlaceholderTab extends StatelessWidget {
-  const _StagePlaceholderTab({
-    required this.icon,
-    required this.stageLabel,
-    required this.title,
-    required this.description,
-  });
-
-  final IconData icon;
-  final String stageLabel;
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme colorScheme = theme.colorScheme;
-    final TextTheme textTheme = theme.textTheme;
-
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(22),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(
-                    icon,
-                    size: 26,
-                    color: colorScheme.onPrimaryContainer,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  stageLabel.toUpperCase(),
-                  style: textTheme.labelMedium?.copyWith(
-                    color: colorScheme.primary,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  title,
-                  style: textTheme.headlineMedium,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  description,
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }

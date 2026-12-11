@@ -254,6 +254,79 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Search field dismisses focus on tap-outside and search submission',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpAndSettle();
+
+      final Finder searchField = find.byKey(const Key('hymnbook_search_field'));
+
+      // Focus search field, then tap outside on empty count text to dismiss.
+      await tester.tap(searchField);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, isNotNull);
+
+      await tester.tap(find.text('10 hymns'));
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.context?.widget,
+        isNot(isA<EditableText>()),
+      );
+      expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isFalse);
+
+      // Focus again, enter query, and submit via iOS Search key.
+      await tester.tap(searchField);
+      await tester.enterText(searchField, '104');
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isFalse);
+
+      // Verify hymn list uses onDrag keyboard dismiss behavior.
+      final ListView listView = tester.widget<ListView>(find.byType(ListView).last);
+      expect(
+        listView.keyboardDismissBehavior,
+        ScrollViewKeyboardDismissBehavior.onDrag,
+      );
+    },
+  );
+
+  testWidgets(
+    'HymnEditorScreen uses onDrag dismissal and unfocuses on tap outside',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('admin_mode_toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('add_hymn_button')));
+      await tester.pumpAndSettle();
+
+      final SingleChildScrollView scrollView = tester.widget<SingleChildScrollView>(
+        find.byType(SingleChildScrollView),
+      );
+      expect(
+        scrollView.keyboardDismissBehavior,
+        ScrollViewKeyboardDismissBehavior.onDrag,
+      );
+
+      final Finder titleField = find.byKey(const Key('editor_title_field'));
+      await tester.tap(titleField);
+      await tester.pumpAndSettle();
+      final EditableText titleEditable = tester.widget<EditableText>(
+        find.descendant(of: titleField, matching: find.byType(EditableText)),
+      );
+      expect(titleEditable.focusNode.hasFocus, isTrue);
+
+      await tester.tap(find.text('Hymn Metadata'));
+      await tester.pumpAndSettle();
+      expect(titleEditable.focusNode.hasFocus, isFalse);
+    },
+  );
+
   test('HymnbookController enforces max 5 audio tracks and stripInlineChords', () {
     final HymnbookController controller = HymnbookController();
     final Hymn target = controller.findById('hymn-102')!;

@@ -22,12 +22,12 @@
 
 ## Upcoming Stages
 
-### Stage 2 — Mass Setlists & Cue Presentation (Planned)
-- [ ] Create `lib/features/setlists/` (`domain/`, `application/`, `presentation/`).
-- [ ] Build `Setlist` & `SetlistEntry` models (liturgical slot label e.g. Entrance/Offertory/Communion/Recessional, linked `hymnId`, optional per-service cue notes or key override).
-- [ ] Replace the `Setlists` placeholder tab in `AppShell` with `SetlistsScreen` (create, view, edit, reorder entries; Admin-gated edits when Admin Mode is ON).
-- [ ] Add live Service / Cue Presentation mode to step cleanly from one hymn to the next during Mass.
-- [ ] Add `docs/features/setlists.md`, update indexes, and write widget/unit tests.
+### Stage 2 — Mass Setlists & Cue Presentation (Done)
+- [x] Create `lib/features/setlists/` (`domain/`, `data/`, `application/`, `presentation/`).
+- [x] Build `ServiceSetlist`, `SetlistEntry`, and `LiturgicalSlot` models plus `sampleSetlists` offline seed data and `SetlistController`.
+- [x] Replace the `Setlists` placeholder tab in `AppShell` with `SetlistsScreen` and `SetlistDetailScreen` (Admin-gated creation, deletion, drag-to-reorder, and searchable `SetlistEntryPickerSheet`).
+- [x] Wire cross-feature `HymnReaderScreen` `Add to Setlist` action and bottom Next/Prev service cue bar (`X of N · Slot`) plus live `HymnbookController` sync.
+- [x] Add `docs/features/setlists.md`, update indexes, and write unit/widget tests in `test/setlists_test.dart`.
 
 ### Stage 3 — Real Audio Upload/Playback & Local Persistence (Planned)
 - [ ] Create `lib/features/audio/` (`domain/`, `application/`, `data/`, `presentation/`).

@@ -74,6 +74,10 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     super.dispose();
   }
 
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   void _save() {
     final FormState? form = _formKey.currentState;
     if (form == null || !form.validate()) {
@@ -154,27 +158,31 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     final ColorScheme colorScheme = theme.colorScheme;
     final TextTheme textTheme = theme.textTheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _isEditing ? 'Edit Hymn #${widget.existingHymn!.number}' : 'New Hymn',
-          style: textTheme.titleLarge,
-        ),
-        actions: <Widget>[
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: TextButton(
-              onPressed: _save,
-              child: const Text('Save'),
-            ),
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: _dismissKeyboard,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            _isEditing ? 'Edit Hymn #${widget.existingHymn!.number}' : 'New Hymn',
+            style: textTheme.titleLarge,
           ),
-        ],
-      ),
-      body: SafeArea(
-        child: Form(
-          key: _formKey,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
+          actions: <Widget>[
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: TextButton(
+                onPressed: _save,
+                child: const Text('Save'),
+              ),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: Form(
+            key: _formKey,
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
@@ -392,6 +400,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

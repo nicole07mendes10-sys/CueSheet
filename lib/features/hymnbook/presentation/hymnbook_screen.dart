@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_typography.dart';
+import '../../setlists/application/setlist_controller.dart';
 import '../application/hymnbook_controller.dart';
 import '../domain/hymn.dart';
 import 'hymn_editor_screen.dart';
@@ -13,6 +14,7 @@ class HymnbookScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.isAdminMode,
+    this.setlistController,
   });
 
   /// Shared live hymnbook controller.
@@ -20,6 +22,9 @@ class HymnbookScreen extends StatefulWidget {
 
   /// Whether Admin editing controls are currently visible.
   final bool isAdminMode;
+
+  /// Optional shared setlist controller enabling `Add to Setlist` from reader.
+  final SetlistController? setlistController;
 
   @override
   State<HymnbookScreen> createState() => _HymnbookScreenState();
@@ -46,6 +51,10 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
         .toList(growable: false);
   }
 
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   void _clearFilters() {
     _searchController.clear();
     setState(() {
@@ -60,6 +69,7 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
         builder: (BuildContext context) => HymnReaderScreen(
           hymnId: hymn.id,
           controller: widget.controller,
+          setlistController: widget.setlistController,
           isAdminMode: widget.isAdminMode,
         ),
       ),
@@ -86,20 +96,25 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
       builder: (BuildContext context, Widget? child) {
         final List<Hymn> results = _filterHymns(widget.controller.hymns);
 
-        return Column(
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: TextField(
-                key: const Key('hymnbook_search_field'),
-                controller: _searchController,
-                style: textTheme.bodyMedium,
-                onChanged: (String value) {
-                  setState(() {
-                    _searchQuery = value;
-                  });
-                },
-                textInputAction: TextInputAction.search,
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: _dismissKeyboard,
+          child: Column(
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: TextField(
+                  key: const Key('hymnbook_search_field'),
+                  controller: _searchController,
+                  style: textTheme.bodyMedium,
+                  onChanged: (String value) {
+                    setState(() {
+                      _searchQuery = value;
+                    });
+                  },
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (String _) => _dismissKeyboard(),
+                  onTapOutside: (PointerDownEvent _) => _dismissKeyboard(),
                 decoration: InputDecoration(
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(
@@ -216,6 +231,8 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
                       onClearFilters: _clearFilters,
                     )
                   : ListView.separated(
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
                       itemCount: results.length,
                       separatorBuilder: (BuildContext context, int index) =>
@@ -229,7 +246,8 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
                       },
                     ),
             ),
-          ],
+            ],
+          ),
         );
       },
     );

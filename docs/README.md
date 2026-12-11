@@ -24,7 +24,7 @@ Welcome to the living documentation for **CueSheet**. Consult the product-planni
 | **Authentication** | `docs/features/auth.md` | Sign-in, session persistence, and secure config loading | Planned |
 | **Hymnbook & Reference Audio** | [`docs/features/hymnbook.md`](./features/hymnbook.md) | Compact hymn index, search, reader, Admin Add/Edit (Tempo/Beats/Counts/Chords), and per-hymn reference audio slots (max 5) | Implemented |
 | **Chords** | `docs/features/chords.md` | Chord parsing, inline alignment, and transposition | Planned |
-| **Setlists** | `docs/features/setlists.md` | Creating, ordering, and presenting worship/rehearsal setlists | Planned |
+| **Setlists** | [`docs/features/setlists.md`](./features/setlists.md) | Creating, ordering, and stepping through worship/rehearsal setlists | Implemented |
 | **Audio Playback** | `docs/features/audio.md` | Local audio file upload & playback wired into each hymn's reference audio slots (up to 5 per hymn) | Planned |
 
 > **Note:** Reference audio clips live directly inside each hymn in [`docs/features/hymnbook.md`](./features/hymnbook.md) rather than as a standalone bottom navigation tab. As each remaining feature is implemented under `lib/`, create its corresponding `docs/features/<feature>.md` file, update its link and status in this table and [`docs/TASKS.md`](./TASKS.md), and sync the overview in the root [`README.md`](../README.md).

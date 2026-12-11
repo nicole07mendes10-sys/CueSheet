@@ -26,7 +26,7 @@ Every core feature in CueSheet has living documentation under [`docs/features/`]
 | **Authentication** | `docs/features/auth.md` | Planned |
 | **Hymnbook & Reference Audio** | [`docs/features/hymnbook.md`](./docs/features/hymnbook.md) | Implemented |
 | **Chords** | `docs/features/chords.md` | Planned |
-| **Setlists** | `docs/features/setlists.md` | Planned |
+| **Setlists** | [`docs/features/setlists.md`](./docs/features/setlists.md) | Implemented |
 | **Audio Playback** | `docs/features/audio.md` | Planned |
 
 > Reference audio tracks live directly inside each hymn sheet (capped at 5 clips per hymn) rather than in a standalone bottom tab.

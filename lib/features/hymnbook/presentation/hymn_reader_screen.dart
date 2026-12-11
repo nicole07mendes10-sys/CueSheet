@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_typography.dart';
+import '../../setlists/application/setlist_controller.dart';
+import '../../setlists/domain/setlist.dart';
 import '../application/hymnbook_controller.dart';
 import '../domain/hymn.dart';
 import 'hymn_editor_screen.dart';
@@ -9,22 +11,37 @@ import 'widgets/chord_lyric_line.dart';
 /// Dedicated hymn sheet reader formatted for choir music stands and rehearsals.
 class HymnReaderScreen extends StatefulWidget {
   /// Creates a [HymnReaderScreen] reading [hymnId] from [controller].
+  ///
+  /// When [setlistController], [setlistId], and [initialEntryIndex] are
+  /// provided, displays a service cue bar to step through setlist entries.
   const HymnReaderScreen({
     super.key,
     required this.hymnId,
     required this.controller,
     required this.isAdminMode,
+    this.setlistController,
+    this.setlistId,
+    this.initialEntryIndex,
     this.initialShowChords = true,
   });
 
-  /// Identifier of the hymn to display.
+  /// Initial hymn identifier when opened outside a setlist.
   final String hymnId;
 
   /// Live hymnbook controller providing reactive updates on edit or audio changes.
   final HymnbookController controller;
 
-  /// Whether Admin editing and audio slot management controls are enabled.
+  /// Whether Admin editing, setlist adding, and audio slot controls are enabled.
   final bool isAdminMode;
+
+  /// Optional shared setlist controller for cue navigation and Add to Setlist.
+  final SetlistController? setlistController;
+
+  /// Optional active setlist identifier when launched from a service lineup.
+  final String? setlistId;
+
+  /// Starting index inside [setlistId]'s entries.
+  final int? initialEntryIndex;
 
   /// Initial visibility for inline chords above lyrics.
   final bool initialShowChords;
@@ -35,6 +52,7 @@ class HymnReaderScreen extends StatefulWidget {
 
 class _HymnReaderScreenState extends State<HymnReaderScreen> {
   late bool _showChords = widget.initialShowChords;
+  late int _currentEntryIndex = widget.initialEntryIndex ?? 0;
 
   void _openEditor(Hymn hymn) {
     Navigator.of(context).push(
@@ -43,6 +61,43 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
           controller: widget.controller,
           existingHymn: hymn,
         ),
+      ),
+    );
+  }
+
+  Future<void> _showAddToSetlistDialog(Hymn hymn) async {
+    final SetlistController? setlists = widget.setlistController;
+    if (setlists == null) {
+      return;
+    }
+
+    final _SetlistAdditionResult? result =
+        await showDialog<_SetlistAdditionResult>(
+          context: context,
+          builder: (BuildContext dialogContext) => _AddToSetlistDialog(
+            hymn: hymn,
+            setlists: setlists.setlists,
+          ),
+        );
+
+    if (result == null || !mounted) {
+      return;
+    }
+
+    setlists.addEntry(
+      result.setlist.id,
+      SetlistEntry(
+        id: 'entry-${DateTime.now().microsecondsSinceEpoch}',
+        hymnId: hymn.id,
+        slot: result.slot,
+        choirNote: result.choirNote,
+      ),
+    );
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('Added "${hymn.title}" to ${result.setlist.title}'),
       ),
     );
   }
@@ -82,25 +137,75 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final Listenable mergedListenable = widget.setlistController == null
+        ? widget.controller
+        : Listenable.merge(<Listenable>[
+            widget.controller,
+            widget.setlistController!,
+          ]);
+
     return ListenableBuilder(
-      listenable: widget.controller,
+      listenable: mergedListenable,
       builder: (BuildContext context, Widget? child) {
-        final Hymn? hymn = widget.controller.findById(widget.hymnId);
+        final ServiceSetlist? activeSetlist =
+            (widget.setlistController != null && widget.setlistId != null)
+            ? widget.setlistController!.findById(widget.setlistId!)
+            : null;
+        final bool hasCueBar =
+            activeSetlist != null && activeSetlist.entries.isNotEmpty;
+        final int safeCueIndex = hasCueBar
+            ? _currentEntryIndex.clamp(0, activeSetlist.entries.length - 1)
+            : 0;
+        final SetlistEntry? activeEntry = hasCueBar
+            ? activeSetlist.entries[safeCueIndex]
+            : null;
+        final String effectiveHymnId = activeEntry?.hymnId ?? widget.hymnId;
+        final Hymn? hymn = widget.controller.findById(effectiveHymnId);
+
         if (hymn == null) {
           return Scaffold(
             appBar: AppBar(title: const Text('Hymn Unavailable')),
             body: const Center(child: Text('This hymn could not be found.')),
+            bottomNavigationBar: hasCueBar
+                ? _SetlistCueBar(
+                    currentIndex: safeCueIndex,
+                    totalCount: activeSetlist.entries.length,
+                    slotLabel: activeEntry!.slot.label,
+                    onPrevious: safeCueIndex > 0
+                        ? () {
+                            setState(() {
+                              _currentEntryIndex = safeCueIndex - 1;
+                            });
+                          }
+                        : null,
+                    onNext: safeCueIndex < activeSetlist.entries.length - 1
+                        ? () {
+                            setState(() {
+                              _currentEntryIndex = safeCueIndex + 1;
+                            });
+                          }
+                        : null,
+                  )
+                : null,
           );
         }
 
         final ThemeData theme = Theme.of(context);
         final ColorScheme colorScheme = theme.colorScheme;
         final TextTheme textTheme = theme.textTheme;
+        final String? cueNote = activeEntry?.choirNote;
 
         return Scaffold(
           appBar: AppBar(
             title: Text('Hymn #${hymn.number}', style: textTheme.titleLarge),
             actions: <Widget>[
+              if (widget.isAdminMode && widget.setlistController != null)
+                IconButton(
+                  key: const Key('add_to_setlist_button'),
+                  tooltip: 'Add to Setlist',
+                  onPressed: () => _showAddToSetlistDialog(hymn),
+                  icon: const Icon(Icons.playlist_add),
+                ),
               if (widget.isAdminMode)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
@@ -118,6 +223,13 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: <Widget>[
                 _HymnHeaderCard(hymn: hymn),
+                if (cueNote != null && cueNote.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 10),
+                  _SetlistChoirNoteBanner(
+                    slotLabel: activeEntry!.slot.label,
+                    note: cueNote,
+                  ),
+                ],
                 const SizedBox(height: 12),
                 Card(
                   child: Padding(
@@ -172,6 +284,27 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
               ],
             ),
           ),
+          bottomNavigationBar: hasCueBar
+              ? _SetlistCueBar(
+                  currentIndex: safeCueIndex,
+                  totalCount: activeSetlist.entries.length,
+                  slotLabel: activeEntry!.slot.label,
+                  onPrevious: safeCueIndex > 0
+                      ? () {
+                          setState(() {
+                            _currentEntryIndex = safeCueIndex - 1;
+                          });
+                        }
+                      : null,
+                  onNext: safeCueIndex < activeSetlist.entries.length - 1
+                      ? () {
+                          setState(() {
+                            _currentEntryIndex = safeCueIndex + 1;
+                          });
+                        }
+                      : null,
+                )
+              : null,
         );
       },
     );
@@ -580,6 +713,252 @@ class _AddAudioTrackDialogState extends State<_AddAudioTrackDialog> {
           key: const Key('confirm_add_audio_button'),
           onPressed: _submit,
           child: const Text('Add Clip'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SetlistChoirNoteBanner extends StatelessWidget {
+  const _SetlistChoirNoteBanner({required this.slotLabel, required this.note});
+
+  final String slotLabel;
+  final String note;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final TextTheme textTheme = theme.textTheme;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: colorScheme.primaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(
+            Icons.sticky_note_2_outlined,
+            size: 16,
+            color: colorScheme.onPrimaryContainer,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '$slotLabel cue: $note',
+              style: textTheme.bodySmall?.copyWith(
+                color: colorScheme.onPrimaryContainer,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SetlistCueBar extends StatelessWidget {
+  const _SetlistCueBar({
+    required this.currentIndex,
+    required this.totalCount,
+    required this.slotLabel,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  final int currentIndex;
+  final int totalCount;
+  final String slotLabel;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final TextTheme textTheme = theme.textTheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHigh,
+        border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: <Widget>[
+              TextButton.icon(
+                key: const Key('cue_prev_button'),
+                onPressed: onPrevious,
+                icon: const Icon(Icons.chevron_left, size: 20),
+                label: const Text('Prev'),
+              ),
+              Expanded(
+                child: Text(
+                  '${currentIndex + 1} of $totalCount · $slotLabel',
+                  style: textTheme.labelLarge,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              TextButton.icon(
+                key: const Key('cue_next_button'),
+                onPressed: onNext,
+                iconAlignment: IconAlignment.end,
+                icon: const Icon(Icons.chevron_right, size: 20),
+                label: const Text('Next'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+@immutable
+final class _SetlistAdditionResult {
+  const _SetlistAdditionResult({
+    required this.setlist,
+    required this.slot,
+    required this.choirNote,
+  });
+
+  final ServiceSetlist setlist;
+  final LiturgicalSlot slot;
+  final String? choirNote;
+}
+
+class _AddToSetlistDialog extends StatefulWidget {
+  const _AddToSetlistDialog({required this.hymn, required this.setlists});
+
+  final Hymn hymn;
+  final List<ServiceSetlist> setlists;
+
+  @override
+  State<_AddToSetlistDialog> createState() => _AddToSetlistDialogState();
+}
+
+class _AddToSetlistDialogState extends State<_AddToSetlistDialog> {
+  final TextEditingController _noteController = TextEditingController();
+  late ServiceSetlist? _selectedSetlist = widget.setlists.isEmpty
+      ? null
+      : widget.setlists.first;
+  LiturgicalSlot _selectedSlot = LiturgicalSlot.entrance;
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme textTheme = Theme.of(context).textTheme;
+
+    if (widget.setlists.isEmpty) {
+      return AlertDialog(
+        title: const Text('Add to Setlist'),
+        content: const Text('Create a setlist in the Setlists tab first.'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      );
+    }
+
+    return AlertDialog(
+      title: Text('Add #${widget.hymn.number} to Setlist'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(widget.hymn.title, style: textTheme.titleMedium),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<ServiceSetlist>(
+              key: const Key('add_to_setlist_dropdown'),
+              initialValue: _selectedSetlist,
+              decoration: const InputDecoration(labelText: 'Setlist'),
+              items: widget.setlists
+                  .map(
+                    (ServiceSetlist item) => DropdownMenuItem<ServiceSetlist>(
+                      value: item,
+                      child: Text(
+                        item.title,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(growable: false),
+              onChanged: (ServiceSetlist? value) {
+                setState(() {
+                  _selectedSetlist = value;
+                });
+              },
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<LiturgicalSlot>(
+              key: const Key('add_to_setlist_slot_dropdown'),
+              initialValue: _selectedSlot,
+              decoration: const InputDecoration(labelText: 'Liturgical Slot'),
+              items: LiturgicalSlot.values
+                  .map(
+                    (LiturgicalSlot slot) => DropdownMenuItem<LiturgicalSlot>(
+                      value: slot,
+                      child: Text(slot.label),
+                    ),
+                  )
+                  .toList(growable: false),
+              onChanged: (LiturgicalSlot? value) {
+                if (value != null) {
+                  setState(() {
+                    _selectedSlot = value;
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('add_to_setlist_note_field'),
+              controller: _noteController,
+              decoration: const InputDecoration(
+                labelText: 'Optional Choir Note',
+                hintText: 'e.g. Capo 2 · Repeat chorus twice',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          key: const Key('confirm_add_to_setlist_button'),
+          onPressed: _selectedSetlist == null
+              ? null
+              : () {
+                  final String note = _noteController.text.trim();
+                  Navigator.of(context).pop(
+                    _SetlistAdditionResult(
+                      setlist: _selectedSetlist!,
+                      slot: _selectedSlot,
+                      choirNote: note.isEmpty ? null : note,
+                    ),
+                  );
+                },
+          child: const Text('Add'),
         ),
       ],
     );
