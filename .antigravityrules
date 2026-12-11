@@ -19,7 +19,11 @@ These rules are mandatory for all code, documentation, and commits in the CueShe
   - **`Plus Jakarta Sans`** for body copy, chords, metadata, and UI controls.
 - Every UI component and screen must support **both Light and Dark themes** via semantic `ThemeData` / `ColorScheme` / theme tokens rather than hardcoded colors.
 
-## 3. Living Feature Documentation (`docs/`)
+## 3. Living Feature & Planning Documentation (`docs/`)
+- **Consult `docs/` specs first:** Before implementing any new stage or modifying core architecture/data models, read the relevant planning specs:
+  - [`docs/PRD.md`](./docs/PRD.md), [`docs/DESIGN.md`](./docs/DESIGN.md), [`docs/TECH_STACK.md`](./docs/TECH_STACK.md), [`docs/TASKS.md`](./docs/TASKS.md)
+  - [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md), [`docs/DATABASE_SCHEMA.md`](./docs/DATABASE_SCHEMA.md), [`docs/API_DOCUMENTATION.md`](./docs/API_DOCUMENTATION.md)
+  - [`docs/USER_FLOWS.md`](./docs/USER_FLOWS.md), [`docs/ACCEPTANCE_CRITERIA.md`](./docs/ACCEPTANCE_CRITERIA.md)
 - Every working core feature **must** have a dedicated Markdown file under `docs/features/`:
   - `docs/features/theme.md`
   - `docs/features/auth.md`
@@ -28,7 +32,7 @@ These rules are mandatory for all code, documentation, and commits in the CueShe
   - `docs/features/setlists.md`
   - `docs/features/audio.md`
 - Maintain an up-to-date overview index in both `docs/README.md` and the root `README.md`.
-- Whenever a feature is created or updated, update its corresponding `docs/features/<feature>.md` (and indexes if needed) **in the same task** with these four required sections:
+- Whenever a stage or feature is created or updated, update `docs/TASKS.md`, the corresponding `docs/features/<feature>.md` (and indexes if needed) **in the same task** with these four required sections:
   1. **Purpose & User Flow** (step-by-step)
   2. **Key Widgets, State, and Data Models**
   3. **Edge Cases & Error Handling**

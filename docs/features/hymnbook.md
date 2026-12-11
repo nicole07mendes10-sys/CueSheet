@@ -47,10 +47,13 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 - **Duplicate or Invalid Hymn Input**: `HymnEditorScreen` rejects blank titles, blank authors/beats/counts/keys, empty lyrics, non-numeric or out-of-range tempos (`< 20` or `> 260` BPM), and duplicate hymn numbers (excluding the currently edited hymn).
 - **Strict 5-Clip Audio Limit**: Both `Hymn` (`assert(audioTracks.length <= 5)`), `HymnbookController.addAudioTrack` (returns `false` when full), and `HymnReaderScreen` (disables button and shows `"Max 5 audio clips reached"`) enforce the per-hymn cap. Removing a track immediately re-enables adding a new clip.
 - **Long Hymn Titles on Mobile**: `HymnbookScreen` uses compact `Asul` sizing (`16px`) and `maxLines: 2` so long titles such as *"All Creatures of Our God and King"* and *"Make Me a Channel of Your Peace"* stay readable on iPhone screens.
+- **Keyboard Dismissal on Mobile**:
+  - In `HymnbookScreen`, the search `TextField` unfocuses on search submission (`TextInputAction.search` / `onSubmitted`), on tapping outside (`onTapOutside` + translucent `GestureDetector` over empty header/chip areas), and on list drag (`ScrollViewKeyboardDismissBehavior.onDrag`).
+  - In `HymnEditorScreen`, the scrollable form (`SingleChildScrollView`) uses `ScrollViewKeyboardDismissBehavior.onDrag` and a translucent tap-outside `GestureDetector` so admins can dismiss the keyboard while editing Tempo, Beats, Counts, or Chords without blocking taps between fields.
 - **Mid-Word Chords & Vocalist Mode**: `ChordLyricLine` keeps mid-word chord changes inside one unbreakable `Row`, while `Show Chords = false` strips `[Chord]` annotations cleanly.
 
 ## Verification Checklist
 
 - [x] `flutter analyze` passes with zero issues and no `dynamic` types.
-- [x] `flutter test` passes (`test/widget_test.dart` and `test/hymnbook_test.dart` covering the 2-tab `AppShell`, Admin Mode toggle, adding a hymn, editing Tempo/Beats/Counts/Chords, search/category filtering, `Show Chords` toggle, and enforcing the 5-audio clip cap).
+- [x] `flutter test` passes (`test/widget_test.dart` and `test/hymnbook_test.dart` covering the 2-tab `AppShell`, Admin Mode toggle, adding a hymn, editing Tempo/Beats/Counts/Chords, search/category filtering, keyboard dismissal on search submit/tap-outside/scroll, `Show Chords` toggle, and enforcing the 5-audio clip cap).
 - [ ] Visual check on iOS Simulator (Light & Dark modes): Compact `HymnbookScreen` rows, 2-tab `NavigationBar`, `Admin` header chip, `HymnEditorScreen` form scrolling, and `HymnReaderScreen` metadata + Reference Audios (`X / 5`) card.
