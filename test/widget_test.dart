@@ -10,16 +10,38 @@ void main() {
   });
 
   testWidgets(
-    'CueSheetApp launches AppShell with tabs and toggles Light/Dark themes',
+    'AppShell uses 2 tabs (no Audio tab) and toggles Theme and Admin Mode',
     (WidgetTester tester) async {
       await tester.pumpWidget(const CueSheetApp());
       await tester.pumpAndSettle();
 
-      expect(find.text('Hymnbook'), findsWidgets);
-      expect(find.text('Setlists'), findsOneWidget);
-      expect(find.text('Audio'), findsOneWidget);
-      expect(find.text('Holy, Holy, Holy'), findsOneWidget);
+      // Verify 2-tab NavigationBar: Hymnbook and Setlists, with no Audio tab.
+      final Finder navBar = find.byType(NavigationBar);
+      expect(navBar, findsOneWidget);
+      expect(
+        find.descendant(of: navBar, matching: find.text('Hymnbook')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: navBar, matching: find.text('Setlists')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: navBar, matching: find.text('Audio')),
+        findsNothing,
+      );
 
+      // Admin Mode starts off, hiding Add Hymn button.
+      expect(find.byKey(const Key('add_hymn_button')), findsNothing);
+      expect(find.text('Admin'), findsOneWidget);
+
+      // Toggling Admin Mode reveals Admin ON indicator and Add Hymn button.
+      await tester.tap(find.byKey(const Key('admin_mode_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('Admin ON'), findsOneWidget);
+      expect(find.byKey(const Key('add_hymn_button')), findsOneWidget);
+
+      // Theme toggle switches between Light and Dark brightness.
       final BuildContext initialContext = tester.element(
         find.text('Holy, Holy, Holy'),
       );

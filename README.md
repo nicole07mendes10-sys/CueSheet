@@ -1,6 +1,6 @@
 # CueSheet
 
-A choir-friendly Flutter hymnbook, chord sheet, setlist, and rehearsal audio app designed with a warm editorial aesthetic.
+A choir-friendly Flutter hymnbook, chord sheet, setlist, and per-hymn rehearsal audio app designed with a warm editorial aesthetic.
 
 ## Feature Documentation
 
@@ -10,10 +10,12 @@ Every core feature in CueSheet has living documentation under [`docs/features/`]
 | :--- | :--- | :--- |
 | **Theme & Design System** | [`docs/features/theme.md`](./docs/features/theme.md) | Implemented |
 | **Authentication** | `docs/features/auth.md` | Planned |
-| **Hymnbook** | [`docs/features/hymnbook.md`](./docs/features/hymnbook.md) | Implemented |
+| **Hymnbook & Reference Audio** | [`docs/features/hymnbook.md`](./docs/features/hymnbook.md) | Implemented |
 | **Chords** | `docs/features/chords.md` | Planned |
 | **Setlists** | `docs/features/setlists.md` | Planned |
-| **Audio** | `docs/features/audio.md` | Planned |
+| **Audio Playback** | `docs/features/audio.md` | Planned |
+
+> Reference audio tracks live directly inside each hymn sheet (capped at 5 clips per hymn) rather than in a standalone bottom tab.
 
 ## Engineering Guidelines
 

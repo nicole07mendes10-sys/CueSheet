@@ -8,12 +8,12 @@ Welcome to the living documentation for **CueSheet**. Every working core feature
 | :--- | :--- | :--- | :--- |
 | **Theme & Design System** | [`docs/features/theme.md`](./features/theme.md) | Warm editorial Light/Dark themes (`Asul` & `Plus Jakarta Sans`) | Implemented |
 | **Authentication** | `docs/features/auth.md` | Sign-in, session persistence, and secure config loading | Planned |
-| **Hymnbook** | [`docs/features/hymnbook.md`](./features/hymnbook.md) | Hymn browsing, search, and lyric sheet presentation | Implemented |
+| **Hymnbook & Reference Audio** | [`docs/features/hymnbook.md`](./features/hymnbook.md) | Compact hymn index, search, reader, Admin Add/Edit (Tempo/Beats/Counts/Chords), and per-hymn reference audio slots (max 5) | Implemented |
 | **Chords** | `docs/features/chords.md` | Chord parsing, inline alignment, and transposition | Planned |
 | **Setlists** | `docs/features/setlists.md` | Creating, ordering, and presenting worship/rehearsal setlists | Planned |
-| **Audio** | `docs/features/audio.md` | Audio track playback and rehearsal controls | Planned |
+| **Audio Playback** | `docs/features/audio.md` | Local audio file upload & playback wired into each hymn's reference audio slots (up to 5 per hymn) | Planned |
 
-> **Note:** As each feature is implemented under `lib/`, create its corresponding `docs/features/<feature>.md` file, update its link and status in this table, and sync the overview in the root [`README.md`](../README.md).
+> **Note:** Reference audio clips live directly inside each hymn in [`docs/features/hymnbook.md`](./features/hymnbook.md) rather than as a standalone bottom navigation tab. As each remaining feature is implemented under `lib/`, create its corresponding `docs/features/<feature>.md` file, update its link and status in this table, and sync the overview in the root [`README.md`](../README.md).
 
 ## Feature Document Standard
 

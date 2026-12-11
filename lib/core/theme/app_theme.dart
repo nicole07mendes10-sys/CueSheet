@@ -60,7 +60,11 @@ abstract final class AppTheme {
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
         fillColor: palette.surfaceSubtle,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 11,
+        ),
         hintStyle: textTheme.bodyMedium?.copyWith(color: palette.inkSecondary),
         labelStyle: textTheme.labelMedium?.copyWith(color: palette.inkSecondary),
         border: baseInputBorder,
@@ -97,7 +101,7 @@ abstract final class AppTheme {
         backgroundColor: palette.surfaceElevated,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        height: 72,
+        height: 64,
         indicatorColor: palette.primaryContainer,
         labelTextStyle: WidgetStateProperty.resolveWith<TextStyle?>((
           Set<WidgetState> states,

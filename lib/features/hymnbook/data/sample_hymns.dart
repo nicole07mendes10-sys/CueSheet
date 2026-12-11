@@ -1,8 +1,8 @@
 import '../domain/hymn.dart';
 
-/// Offline seed catalog of curated choir hymns with keys, tempos,
-/// categories, and inline bracketed chord charts.
-const List<Hymn> sampleHymns = <Hymn>[
+/// Offline seed catalog of curated choir hymns with keys, tempos, beats,
+/// counts, categories, inline bracketed chord charts, and sample audio slots.
+final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-101',
     number: 101,
@@ -10,9 +10,24 @@ const List<Hymn> sampleHymns = <Hymn>[
     authorOrTune: 'Reginald Heber · NICAEA',
     musicalKey: 'D',
     tempoBpm: 72,
-    timeSignature: '4/4',
+    beats: '4/4',
+    counts: '4-beat count-in',
     category: HymnCategory.entrance,
-    verses: <HymnVerse>[
+    audioTracks: const <HymnAudioTrack>[
+      HymnAudioTrack(
+        id: 'track-101-full',
+        label: 'Full Choir',
+        fileNameOrUrl: 'holy_holy_holy_full.m4a',
+        durationLabel: '3:18',
+      ),
+      HymnAudioTrack(
+        id: 'track-101-soprano',
+        label: 'Soprano',
+        fileNameOrUrl: 'holy_holy_holy_soprano.m4a',
+        durationLabel: '3:18',
+      ),
+    ],
+    verses: const <HymnVerse>[
       HymnVerse(
         label: 'Verse 1',
         lines: <String>[
@@ -40,9 +55,10 @@ const List<Hymn> sampleHymns = <Hymn>[
     authorOrTune: 'Francis of Assisi · LASST UNS ERFREUEN',
     musicalKey: 'D',
     tempoBpm: 96,
-    timeSignature: '4/4',
+    beats: '4/4',
+    counts: '1-2-3-4',
     category: HymnCategory.entrance,
-    verses: <HymnVerse>[
+    verses: const <HymnVerse>[
       HymnVerse(
         label: 'Verse 1',
         lines: <String>[
@@ -64,9 +80,24 @@ const List<Hymn> sampleHymns = <Hymn>[
     authorOrTune: 'Traditional Irish Melody · SLANE',
     musicalKey: 'G',
     tempoBpm: 76,
-    timeSignature: '3/4',
+    beats: '3/4',
+    counts: '3 counts',
     category: HymnCategory.general,
-    verses: <HymnVerse>[
+    audioTracks: const <HymnAudioTrack>[
+      HymnAudioTrack(
+        id: 'track-104-full',
+        label: 'Full Choir',
+        fileNameOrUrl: 'be_thou_my_vision_full.m4a',
+        durationLabel: '2:54',
+      ),
+      HymnAudioTrack(
+        id: 'track-104-alto',
+        label: 'Alto',
+        fileNameOrUrl: 'be_thou_my_vision_alto.m4a',
+        durationLabel: '2:54',
+      ),
+    ],
+    verses: const <HymnVerse>[
       HymnVerse(
         label: 'Verse 1',
         lines: <String>[
@@ -94,9 +125,10 @@ const List<Hymn> sampleHymns = <Hymn>[
     authorOrTune: 'Dan Schutte',
     musicalKey: 'G',
     tempoBpm: 80,
-    timeSignature: '4/4',
+    beats: '4/4',
+    counts: '4-beat count-in',
     category: HymnCategory.offertory,
-    verses: <HymnVerse>[
+    verses: const <HymnVerse>[
       HymnVerse(
         label: 'Verse 1',
         lines: <String>[
@@ -125,9 +157,10 @@ const List<Hymn> sampleHymns = <Hymn>[
     authorOrTune: 'Sebastian Temple · PRAYER OF ST. FRANCIS',
     musicalKey: 'C',
     tempoBpm: 74,
-    timeSignature: '4/4',
+    beats: '4/4',
+    counts: '2-bar intro',
     category: HymnCategory.offertory,
-    verses: <HymnVerse>[
+    verses: const <HymnVerse>[
       HymnVerse(
         label: 'Verse 1',
         lines: <String>[
@@ -156,9 +189,10 @@ const List<Hymn> sampleHymns = <Hymn>[
     authorOrTune: 'Jacques Berthier · TAIZÉ',
     musicalKey: 'F',
     tempoBpm: 68,
-    timeSignature: '4/4',
+    beats: '4/4',
+    counts: '4 counts',
     category: HymnCategory.communion,
-    verses: <HymnVerse>[
+    verses: const <HymnVerse>[
       HymnVerse(
         label: 'Chorus',
         isChorus: true,
@@ -185,9 +219,10 @@ const List<Hymn> sampleHymns = <Hymn>[
     authorOrTune: 'John Foley, SJ',
     musicalKey: 'G',
     tempoBpm: 76,
-    timeSignature: '4/4',
+    beats: '4/4',
+    counts: '1-2-3-4',
     category: HymnCategory.communion,
-    verses: <HymnVerse>[
+    verses: const <HymnVerse>[
       HymnVerse(
         label: 'Chorus',
         isChorus: true,
@@ -214,9 +249,10 @@ const List<Hymn> sampleHymns = <Hymn>[
     authorOrTune: 'Leon M. Adkins · LANCASHIRE',
     musicalKey: 'C',
     tempoBpm: 96,
-    timeSignature: '4/4',
+    beats: '4/4',
+    counts: '4-beat count-in',
     category: HymnCategory.recessional,
-    verses: <HymnVerse>[
+    verses: const <HymnVerse>[
       HymnVerse(
         label: 'Verse 1',
         lines: <String>[
@@ -244,9 +280,10 @@ const List<Hymn> sampleHymns = <Hymn>[
     authorOrTune: 'John Newton · NEW BRITAIN',
     musicalKey: 'G',
     tempoBpm: 68,
-    timeSignature: '3/4',
+    beats: '3/4',
+    counts: '3 counts (pickup)',
     category: HymnCategory.general,
-    verses: <HymnVerse>[
+    verses: const <HymnVerse>[
       HymnVerse(
         label: 'Verse 1',
         lines: <String>[
@@ -274,9 +311,10 @@ const List<Hymn> sampleHymns = <Hymn>[
     authorOrTune: 'Stuart K. Hine · O STORE GUD',
     musicalKey: 'A',
     tempoBpm: 72,
-    timeSignature: '4/4',
+    beats: '4/4',
+    counts: '1-2-3 (pickup)',
     category: HymnCategory.general,
-    verses: <HymnVerse>[
+    verses: const <HymnVerse>[
       HymnVerse(
         label: 'Verse 1',
         lines: <String>[
@@ -298,4 +336,4 @@ const List<Hymn> sampleHymns = <Hymn>[
       ),
     ],
   ),
-];
+]);

@@ -1,14 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/hymnbook/application/hymnbook_controller.dart';
 import '../../features/hymnbook/presentation/hymnbook_screen.dart';
 
-/// Top-level navigation shell hosting CueSheet's core feature tabs.
+/// Top-level navigation shell hosting CueSheet's core feature tabs and
+/// shared [HymnbookController].
 class AppShell extends StatefulWidget {
   /// Creates the [AppShell].
   const AppShell({
     super.key,
     required this.isDarkMode,
     required this.onToggleTheme,
+    this.initialAdminMode = false,
   });
 
   /// Whether dark theme is currently active.
@@ -17,22 +20,40 @@ class AppShell extends StatefulWidget {
   /// Callback invoked when the user toggles Light/Dark theme.
   final VoidCallback onToggleTheme;
 
+  /// Initial Admin Mode state (defaults to member read-only view).
+  final bool initialAdminMode;
+
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
 class _AppShellState extends State<AppShell> {
+  final HymnbookController _hymnbookController = HymnbookController();
   int _selectedIndex = 0;
+  late bool _isAdminMode = widget.initialAdminMode;
 
   static const List<String> _tabTitles = <String>[
     'Hymnbook',
     'Setlists',
-    'Audio',
   ];
 
   @override
+  void dispose() {
+    _hymnbookController.dispose();
+    super.dispose();
+  }
+
+  void _toggleAdminMode() {
+    setState(() {
+      _isAdminMode = !_isAdminMode;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final TextTheme textTheme = Theme.of(context).textTheme;
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final TextTheme textTheme = theme.textTheme;
 
     return Scaffold(
       appBar: AppBar(
@@ -41,14 +62,52 @@ class _AppShellState extends State<AppShell> {
           children: <Widget>[
             Text(_tabTitles[_selectedIndex], style: textTheme.titleLarge),
             Text(
-              widget.isDarkMode
+              _isAdminMode
+                  ? 'CueSheet · Admin Mode'
+                  : widget.isDarkMode
                   ? 'CueSheet · Rehearsal View'
                   : 'CueSheet · Sanctuary View',
-              style: textTheme.labelSmall,
+              style: textTheme.labelSmall?.copyWith(
+                color: _isAdminMode
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
         actions: <Widget>[
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: FilterChip(
+              key: const Key('admin_mode_toggle'),
+              selected: _isAdminMode,
+              showCheckmark: false,
+              visualDensity: VisualDensity.compact,
+              avatar: Icon(
+                _isAdminMode
+                    ? Icons.admin_panel_settings
+                    : Icons.admin_panel_settings_outlined,
+                size: 16,
+                color: _isAdminMode
+                    ? colorScheme.onPrimaryContainer
+                    : colorScheme.onSurfaceVariant,
+              ),
+              label: Text(_isAdminMode ? 'Admin ON' : 'Admin'),
+              backgroundColor: colorScheme.surfaceContainer,
+              selectedColor: colorScheme.primaryContainer,
+              side: BorderSide(
+                color: _isAdminMode
+                    ? colorScheme.primary
+                    : colorScheme.outlineVariant,
+              ),
+              labelStyle: textTheme.labelMedium?.copyWith(
+                color: _isAdminMode
+                    ? colorScheme.onPrimaryContainer
+                    : colorScheme.onSurfaceVariant,
+              ),
+              onSelected: (bool _) => _toggleAdminMode(),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: IconButton(
@@ -69,21 +128,17 @@ class _AppShellState extends State<AppShell> {
       body: SafeArea(
         child: IndexedStack(
           index: _selectedIndex,
-          children: const <Widget>[
-            HymnbookScreen(),
-            _StagePlaceholderTab(
+          children: <Widget>[
+            HymnbookScreen(
+              controller: _hymnbookController,
+              isAdminMode: _isAdminMode,
+            ),
+            const _StagePlaceholderTab(
               icon: Icons.queue_music_outlined,
               stageLabel: 'Stage 2',
               title: 'Service Setlists',
               description:
                   'Organize Sunday worship orders, transpose cues, and share rehearsal lists with your choir.',
-            ),
-            _StagePlaceholderTab(
-              icon: Icons.headphones_outlined,
-              stageLabel: 'Stage 3',
-              title: 'Rehearsal Audio',
-              description:
-                  'Listen to SATB vocal parts and accompaniment tracks right alongside your hymn sheets.',
             ),
           ],
         ),
@@ -105,11 +160,6 @@ class _AppShellState extends State<AppShell> {
             icon: Icon(Icons.queue_music_outlined),
             selectedIcon: Icon(Icons.queue_music),
             label: 'Setlists',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.headphones_outlined),
-            selectedIcon: Icon(Icons.headphones),
-            label: 'Audio',
           ),
         ],
       ),
@@ -138,27 +188,27 @@ class _StagePlaceholderTab extends StatelessWidget {
 
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.all(24),
         child: Card(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(22),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Container(
-                  width: 56,
-                  height: 56,
+                  width: 52,
+                  height: 52,
                   decoration: BoxDecoration(
                     color: colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
                     icon,
-                    size: 28,
+                    size: 26,
                     color: colorScheme.onPrimaryContainer,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Text(
                   stageLabel.toUpperCase(),
                   style: textTheme.labelMedium?.copyWith(
@@ -172,7 +222,7 @@ class _StagePlaceholderTab extends StatelessWidget {
                   style: textTheme.headlineMedium,
                   textAlign: TextAlign.center,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   description,
                   style: textTheme.bodyMedium?.copyWith(

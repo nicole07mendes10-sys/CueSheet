@@ -1,17 +1,25 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_typography.dart';
-import '../data/sample_hymns.dart';
+import '../application/hymnbook_controller.dart';
 import '../domain/hymn.dart';
+import 'hymn_editor_screen.dart';
 import 'hymn_reader_screen.dart';
 
-/// Searchable, filterable Hymnbook index screen.
+/// Compact, searchable, filterable Hymnbook index screen.
 class HymnbookScreen extends StatefulWidget {
-  /// Creates the [HymnbookScreen] backed by [hymns].
-  const HymnbookScreen({super.key, this.hymns = sampleHymns});
+  /// Creates the [HymnbookScreen] backed by [controller].
+  const HymnbookScreen({
+    super.key,
+    required this.controller,
+    required this.isAdminMode,
+  });
 
-  /// Catalog of hymns displayed in the index.
-  final List<Hymn> hymns;
+  /// Shared live hymnbook controller.
+  final HymnbookController controller;
+
+  /// Whether Admin editing controls are currently visible.
+  final bool isAdminMode;
 
   @override
   State<HymnbookScreen> createState() => _HymnbookScreenState();
@@ -28,8 +36,8 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
     super.dispose();
   }
 
-  List<Hymn> get _filteredHymns {
-    return widget.hymns
+  List<Hymn> _filterHymns(List<Hymn> source) {
+    return source
         .where((Hymn hymn) {
           final bool matchesCategory =
               _selectedCategory == null || hymn.category == _selectedCategory;
@@ -49,7 +57,20 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
   void _openHymn(Hymn hymn) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) => HymnReaderScreen(hymn: hymn),
+        builder: (BuildContext context) => HymnReaderScreen(
+          hymnId: hymn.id,
+          controller: widget.controller,
+          isAdminMode: widget.isAdminMode,
+        ),
+      ),
+    );
+  }
+
+  void _openNewHymnEditor() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) =>
+            HymnEditorScreen(controller: widget.controller),
       ),
     );
   }
@@ -59,115 +80,158 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colorScheme = theme.colorScheme;
     final TextTheme textTheme = theme.textTheme;
-    final List<Hymn> results = _filteredHymns;
 
-    return Column(
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-          child: TextField(
-            key: const Key('hymnbook_search_field'),
-            controller: _searchController,
-            onChanged: (String value) {
-              setState(() {
-                _searchQuery = value;
-              });
-            },
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              hintText: 'Search by number, title, or lyrics...',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _searchQuery.isEmpty
-                  ? null
-                  : IconButton(
-                      key: const Key('hymnbook_search_clear'),
-                      tooltip: 'Clear search',
-                      onPressed: () {
-                        _searchController.clear();
-                        setState(() {
-                          _searchQuery = '';
-                        });
-                      },
-                      icon: const Icon(Icons.close),
-                    ),
-            ),
-          ),
-        ),
-        SizedBox(
-          height: 44,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            children: <Widget>[
-              _CategoryFilterPill(
-                label: 'All',
-                selected: _selectedCategory == null,
-                onSelected: () {
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (BuildContext context, Widget? child) {
+        final List<Hymn> results = _filterHymns(widget.controller.hymns);
+
+        return Column(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: TextField(
+                key: const Key('hymnbook_search_field'),
+                controller: _searchController,
+                style: textTheme.bodyMedium,
+                onChanged: (String value) {
                   setState(() {
-                    _selectedCategory = null;
+                    _searchQuery = value;
                   });
                 },
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  hintText: 'Search number, title, or lyrics...',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 40,
+                    minHeight: 36,
+                  ),
+                  suffixIcon: _searchQuery.isEmpty
+                      ? null
+                      : IconButton(
+                          key: const Key('hymnbook_search_clear'),
+                          tooltip: 'Clear search',
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {
+                              _searchQuery = '';
+                            });
+                          },
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                ),
               ),
-              ...HymnCategory.values.map(
-                (HymnCategory category) => Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: _CategoryFilterPill(
-                    label: category.label,
-                    selected: _selectedCategory == category,
+            ),
+            SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: <Widget>[
+                  _CategoryFilterPill(
+                    label: 'All',
+                    selected: _selectedCategory == null,
                     onSelected: () {
                       setState(() {
-                        _selectedCategory = _selectedCategory == category
-                            ? null
-                            : category;
+                        _selectedCategory = null;
                       });
                     },
                   ),
-                ),
+                  ...HymnCategory.values.map(
+                    (HymnCategory category) => Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: _CategoryFilterPill(
+                        label: category.label,
+                        selected: _selectedCategory == category,
+                        onSelected: () {
+                          setState(() {
+                            _selectedCategory = _selectedCategory == category
+                                ? null
+                                : category;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              Text(
-                '${results.length} ${results.length == 1 ? 'hymn' : 'hymns'}',
-                style: textTheme.labelMedium,
+            ),
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Text(
+                        '${results.length} ${results.length == 1 ? 'hymn' : 'hymns'}',
+                        style: textTheme.labelMedium,
+                      ),
+                      if (_selectedCategory != null ||
+                          _searchQuery.trim().isNotEmpty) ...<Widget>[
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: _clearFilters,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text('Clear'),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (widget.isAdminMode)
+                    ElevatedButton.icon(
+                      key: const Key('add_hymn_button'),
+                      onPressed: _openNewHymnEditor,
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(0, 34),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        textStyle: textTheme.labelMedium,
+                      ),
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('Add Hymn'),
+                    ),
+                ],
               ),
-              if (_selectedCategory != null || _searchQuery.trim().isNotEmpty)
-                TextButton(
-                  onPressed: _clearFilters,
-                  child: const Text('Clear filters'),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 4),
-        Expanded(
-          child: results.isEmpty
-              ? _EmptyHymnbookState(
-                  colorScheme: colorScheme,
-                  textTheme: textTheme,
-                  onClearFilters: _clearFilters,
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                  itemCount: results.length,
-                  separatorBuilder: (BuildContext context, int index) =>
-                      const SizedBox(height: 10),
-                  itemBuilder: (BuildContext context, int index) {
-                    final Hymn hymn = results[index];
-                    return _HymnIndexRow(
-                      hymn: hymn,
-                      onTap: () => _openHymn(hymn),
-                    );
-                  },
-                ),
-        ),
-      ],
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: results.isEmpty
+                  ? _EmptyHymnbookState(
+                      colorScheme: colorScheme,
+                      textTheme: textTheme,
+                      onClearFilters: _clearFilters,
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
+                      itemCount: results.length,
+                      separatorBuilder: (BuildContext context, int index) =>
+                          const SizedBox(height: 8),
+                      itemBuilder: (BuildContext context, int index) {
+                        final Hymn hymn = results[index];
+                        return _HymnIndexRow(
+                          hymn: hymn,
+                          onTap: () => _openHymn(hymn),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -192,6 +256,10 @@ class _CategoryFilterPill extends StatelessWidget {
       label: Text(label),
       selected: selected,
       showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
+      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
       onSelected: (bool _) => onSelected(),
       backgroundColor: colorScheme.surfaceContainer,
       selectedColor: colorScheme.primaryContainer,
@@ -224,40 +292,44 @@ class _HymnIndexRow extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: <Widget>[
               Container(
-                width: 48,
-                height: 48,
+                width: 40,
+                height: 40,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: colorScheme.surfaceContainer,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: colorScheme.outlineVariant),
                 ),
                 child: Text(
                   '${hymn.number}',
-                  style: textTheme.titleMedium?.copyWith(
+                  style: textTheme.titleSmall?.copyWith(
                     color: colorScheme.primary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
                       hymn.title,
-                      style: textTheme.titleLarge,
-                      maxLines: 1,
+                      style: textTheme.titleLarge?.copyWith(
+                        fontSize: 16,
+                        height: 1.22,
+                      ),
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2),
                     Text(
-                      '${hymn.category.label} · ${hymn.authorOrTune}',
+                      '${hymn.category.label} · ${hymn.beats} · ${hymn.tempoBpm} BPM',
                       style: textTheme.bodySmall,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -265,11 +337,11 @@ class _HymnIndexRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
+                  horizontal: 8,
+                  vertical: 4,
                 ),
                 decoration: BoxDecoration(
                   color: colorScheme.secondaryContainer,
@@ -305,16 +377,16 @@ class _EmptyHymnbookState extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Icon(
               Icons.menu_book_outlined,
-              size: 44,
+              size: 40,
               color: colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Text(
               'No matching hymns',
               style: textTheme.headlineMedium,
@@ -328,7 +400,7 @@ class _EmptyHymnbookState extends StatelessWidget {
               ),
               textAlign: TextAlign.center,
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             ElevatedButton(
               key: const Key('empty_clear_filters_button'),
               onPressed: onClearFilters,

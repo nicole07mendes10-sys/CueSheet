@@ -1,56 +1,56 @@
-# Hymnbook Index, Search & Reader (`hymnbook`)
+# Hymnbook Index, Search, Reader & Admin Management (`hymnbook`)
 
 ## Purpose & User Flow
 
-The Hymnbook feature is CueSheet's core offline-first hymnal directory and music-stand reader. It allows choir members and worship musicians to quickly locate hymns by number, title, lyrics, or liturgical category, then read verses and choruses with toggleable inline chords.
+The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-stand reader, and choir admin editor. It allows members to browse, search, and read hymns with toggleable chords and per-hymn reference audio clips, while choir admins can create or update hymns directly in the app.
 
 ### User Flow
-1. **Launch into Hymnbook (`AppShell` -> `HymnbookScreen`)**:
-   - The app opens on the `Hymnbook` tab of `AppShell` (with `Setlists` and `Audio` tabs in the bottom `NavigationBar`, and the Light/Dark theme toggle in the `AppBar`).
-   - Users see a search bar, horizontal category chips (`All`, `Entrance`, `Offertory`, `Communion`, `Recessional`, `General`), result count, and a scannable list of hymns displaying each hymn's number badge, `Asul` title, category/attribution subtitle, and `Key of ...` pill.
-2. **Instant Search & Category Filtering**:
-   - Typing in the search field (`Key('hymnbook_search_field')`) filters hymns in real time by hymn number, title, author/tune, or plain lyrics (ignoring `[Chord]` markers).
-   - Tapping a category `FilterChip` narrows results to that category (tapping `All` or re-tapping the active chip resets to all categories).
-   - When no hymns match, an empty-state card appears with a `Clear filters` button (`Key('empty_clear_filters_button')`) that resets both the search input and category selection.
-3. **Reading a Hymn (`HymnReaderScreen`)**:
-   - Tapping any hymn row navigates to `HymnReaderScreen`.
-   - The metadata header displays the category, `Asul` hymn title, author/tune, and pills for `Hymn #`, `Key of ...`, time signature, and `BPM`.
-   - Below the header, the **Show Chords** switch (`Key('show_chords_switch')`) toggles between:
-     - **On (Musician View)**: Renders `[Chord]` annotations aligned directly above their corresponding words or syllables via `ChordLyricLine`.
-     - **Off (Vocalist View)**: Strips bracketed chords cleanly via `stripInlineChords` for distraction-free lyric reading.
+1. **Compact Hymnbook Index (`AppShell` -> `HymnbookScreen`)**:
+   - `AppShell` hosts 2 bottom tabs (`Hymnbook` and `Setlists`) plus an `Admin` toggle chip (`Key('admin_mode_toggle')`) and Light/Dark theme button (`Key('theme_toggle_button')`) in the `AppBar`.
+   - `HymnbookScreen` renders a compact search field, slim horizontal category `FilterChip`s (`All`, `Entrance`, `Offertory`, `Communion`, `Recessional`, `General`), a result count bar, and scannable hymn cards showing the hymn number badge, up to 2-line `Asul` title, category/beats/tempo summary, and `Key of ...` pill.
+   - When no hymns match, an empty-state card displays a `Clear filters` button (`Key('empty_clear_filters_button')`).
+2. **Reading a Hymn & Reference Audios (`HymnReaderScreen`)**:
+   - Tapping any hymn opens `HymnReaderScreen`, driven reactively by `HymnbookController`.
+   - The compact metadata header displays `Key of ...`, `Beats`, `Tempo (BPM)`, and `Counts`.
+   - The **Show Chords** switch (`Key('show_chords_switch')`) toggles between Musician view (aligned `[Chord]` annotations above words/syllables via `ChordLyricLine`) and Vocalist view (`stripInlineChords`).
+   - Below the verses, the **Reference Audios (`X / 5`)** card lists attached choir/part clips (label, file/clip name, and duration).
+3. **Admin Mode: Adding & Editing Hymns (`HymnEditorScreen`)**:
+   - Toggling **Admin** ON in `AppShell` highlights `Admin ON` in the `AppBar`, reveals an **Add Hymn** button (`Key('add_hymn_button')`) on `HymnbookScreen`, and reveals **Edit Hymn** (`Key('edit_hymn_button')`) plus reference audio management controls in `HymnReaderScreen`.
+   - `HymnEditorScreen` edits metadata (Number, Title, Author/Tune, Category) and the 4 core choir properties (**Tempo (BPM)**, **Beats**, **Counts**, and **Chords** via Musical Key + multi-line `[Chord]` verse markup).
+   - Saving validates inputs, updates `HymnbookController`, and reflects changes live in both `HymnReaderScreen` and `HymnbookScreen`.
+4. **Admin Mode: Per-Hymn Reference Audio Slots (`X / 5`)**:
+   - Inside `HymnReaderScreen`, admins can attach up to `Hymn.maxAudioTracks` (`5`) tracks via **Add Audio Track** (`Key('add_audio_track_button')`) and remove tracks via each row's delete button.
+   - Once 5 tracks are attached, the add button disables and shows `"Max 5 audio clips reached"`.
 
 ## Key Widgets, State, and Data Models
 
 ### Files
 - `lib/features/hymnbook/domain/hymn.dart`
 - `lib/features/hymnbook/data/sample_hymns.dart`
+- `lib/features/hymnbook/application/hymnbook_controller.dart`
 - `lib/features/hymnbook/presentation/hymnbook_screen.dart`
 - `lib/features/hymnbook/presentation/hymn_reader_screen.dart`
+- `lib/features/hymnbook/presentation/hymn_editor_screen.dart`
 - `lib/features/hymnbook/presentation/widgets/chord_lyric_line.dart`
 - `lib/core/navigation/app_shell.dart`
 
-### Data Models
-- **`HymnCategory`** (`enum`): `entrance`, `offertory`, `communion`, `recessional`, `general`, each with a `label` string.
-- **`HymnVerse`** (`@immutable final class`): Holds `label` (e.g. `'Verse 1'`, `'Chorus'`), `lines` (`List<String>` containing optional `[Chord]` markers), `isChorus` (`bool`), and `plainLyrics` getter for chord-stripped search matching.
-- **`Hymn`** (`@immutable final class`): Holds `id`, `number`, `title`, `authorOrTune`, `musicalKey`, `tempoBpm`, `timeSignature`, `category`, `verses`, and `matchesQuery(String query)`.
-- **`sampleHymns`** (`const List<Hymn>`): 10 curated offline hymns spanning all five categories (`Holy, Holy, Holy`, `All Creatures of Our God and King`, `Be Thou My Vision`, `Here I Am, Lord`, `Make Me a Channel of Your Peace`, `Bless the Lord, My Soul`, `One Bread, One Body`, `Go Make of All Disciples`, `Amazing Grace`, and `How Great Thou Art`).
-- **`ChordPiece` / `ChordWord` & `parseChordLyricWords(String line)`**: Splits bracketed chord lines into unbreakable word groups so chords align over mid-word syllables (e.g. `Con[A]sider`) without mid-word line breaks.
-
-### Widgets & State
-- **`AppShell`** (`StatefulWidget`): Manages `_selectedIndex` (`int`) across `Hymnbook`, `Setlists`, and `Audio` tabs using `IndexedStack` to preserve Hymnbook search/scroll state when switching tabs.
-- **`HymnbookScreen`** (`StatefulWidget`): Manages `_searchController`, `_searchQuery` (`String`), and `_selectedCategory` (`HymnCategory?`).
-- **`HymnReaderScreen`** (`StatefulWidget`): Manages `_showChords` (`bool`, defaulting to `true`).
-- **`ChordLyricLine`** (`StatelessWidget`): Renders either aligned `Wrap` chord-over-lyric columns or stripped vocalist lyric text.
+### Data Models & State
+- **`HymnAudioTrack`** (`@immutable final class`): Holds `id`, `label` (e.g., `Full Choir`, `Soprano`), `fileNameOrUrl`, and `durationLabel`.
+- **`HymnVerse`** (`@immutable final class`): Holds `label`, `lines`, `isChorus`, and `plainLyrics`.
+- **`Hymn`** (`@immutable final class`): Holds `id`, `number`, `title`, `authorOrTune`, `musicalKey`, `tempoBpm`, `beats`, `counts`, `category`, `verses`, and `audioTracks` (asserting `audioTracks.length <= Hymn.maxAudioTracks` where `maxAudioTracks = 5`).
+- **`HymnbookController`** (`ChangeNotifier`): Owns the live, number-sorted catalog (`addHymn`, `updateHymn`, `findById`, `addAudioTrack`, `removeAudioTrack`), enforcing the 5-track limit on `addAudioTrack`.
+- **`AppShell`**: Owns the shared `HymnbookController` instance, 2-tab `NavigationBar` (`Hymnbook`, `Setlists`), and `_isAdminMode` toggle.
+- **`HymnEditorScreen`**: Stateful `Form` supporting create and edit modes with `parseHymnVerses` / `formatHymnVerses` helpers.
 
 ## Edge Cases & Error Handling
 
-- **Mid-Word and Adjacent Chords**: `parseChordLyricWords` keeps all `ChordPiece` syllables belonging to one whitespace-delimited word inside a single `Row(mainAxisSize: MainAxisSize.min)` so line wrapping never splits a word across two lines, and chord labels widen their own column so adjacent chords never overlap.
-- **Lines Without Chords**: When a line contains no `[Chord]` markers (or when `showChords` is `false`), `ChordLyricLine` renders plain `Text` without reserving blank chord rows, keeping stanza spacing compact and natural.
-- **Searching Across Chorded Lyrics**: `HymnVerse.plainLyrics` strips `[Chord]` tokens before matching, so searching `"wretch like me"` matches `That [G]saved a wretch like [D]me.` seamlessly.
-- **Empty Search / Filter Combination**: Shows a dedicated empty-state message with a one-tap `Clear filters` button instead of a blank list.
+- **Duplicate or Invalid Hymn Input**: `HymnEditorScreen` rejects blank titles, blank authors/beats/counts/keys, empty lyrics, non-numeric or out-of-range tempos (`< 20` or `> 260` BPM), and duplicate hymn numbers (excluding the currently edited hymn).
+- **Strict 5-Clip Audio Limit**: Both `Hymn` (`assert(audioTracks.length <= 5)`), `HymnbookController.addAudioTrack` (returns `false` when full), and `HymnReaderScreen` (disables button and shows `"Max 5 audio clips reached"`) enforce the per-hymn cap. Removing a track immediately re-enables adding a new clip.
+- **Long Hymn Titles on Mobile**: `HymnbookScreen` uses compact `Asul` sizing (`16px`) and `maxLines: 2` so long titles such as *"All Creatures of Our God and King"* and *"Make Me a Channel of Your Peace"* stay readable on iPhone screens.
+- **Mid-Word Chords & Vocalist Mode**: `ChordLyricLine` keeps mid-word chord changes inside one unbreakable `Row`, while `Show Chords = false` strips `[Chord]` annotations cleanly.
 
 ## Verification Checklist
 
 - [x] `flutter analyze` passes with zero issues and no `dynamic` types.
-- [x] `flutter test` passes (`test/widget_test.dart` and `test/hymnbook_test.dart` verifying number/title/lyric search, empty-state clear action, category chip filtering, `HymnReaderScreen` metadata, and `Show Chords` toggle).
-- [ ] Visual check on iOS Simulator (Light & Dark modes): Search bar, category chips, scannable hymn rows (`Asul` title + `Key of ...` pill), `HymnReaderScreen` chord alignment on narrow screens, and bottom `NavigationBar` tabs render cleanly.
+- [x] `flutter test` passes (`test/widget_test.dart` and `test/hymnbook_test.dart` covering the 2-tab `AppShell`, Admin Mode toggle, adding a hymn, editing Tempo/Beats/Counts/Chords, search/category filtering, `Show Chords` toggle, and enforcing the 5-audio clip cap).
+- [ ] Visual check on iOS Simulator (Light & Dark modes): Compact `HymnbookScreen` rows, 2-tab `NavigationBar`, `Admin` header chip, `HymnEditorScreen` form scrolling, and `HymnReaderScreen` metadata + Reference Audios (`X / 5`) card.
