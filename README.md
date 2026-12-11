@@ -1,17 +1,20 @@
-# cuesheet
+# CueSheet
 
-A new Flutter project.
+A choir-friendly Flutter hymnbook, chord sheet, setlist, and rehearsal audio app designed with a warm editorial aesthetic.
 
-## Getting Started
+## Feature Documentation
 
-This project is a starting point for a Flutter application.
+Every core feature in CueSheet has living documentation under [`docs/features/`](./docs/features/) indexed in [`docs/README.md`](./docs/README.md):
 
-A few resources to get you started if this is your first Flutter project:
+| Feature | Documentation | Status |
+| :--- | :--- | :--- |
+| **Theme & Design System** | [`docs/features/theme.md`](./docs/features/theme.md) | Implemented |
+| **Authentication** | `docs/features/auth.md` | Planned |
+| **Hymnbook** | `docs/features/hymnbook.md` | Planned |
+| **Chords** | `docs/features/chords.md` | Planned |
+| **Setlists** | `docs/features/setlists.md` | Planned |
+| **Audio** | `docs/features/audio.md` | Planned |
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Engineering Guidelines
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+See [`.antigravityrules`](./.antigravityrules) and [`CONTRIBUTING.md`](./CONTRIBUTING.md) for architecture, design system, living documentation, commit, and secret-handling rules.

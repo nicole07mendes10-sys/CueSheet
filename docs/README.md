@@ -6,7 +6,7 @@ Welcome to the living documentation for **CueSheet**. Every working core feature
 
 | Feature | Document | Scope | Status |
 | :--- | :--- | :--- | :--- |
-| **Theme & Design System** | `docs/features/theme.md` | Warm editorial Light/Dark themes (`Asul` & `Plus Jakarta Sans`) | Planned |
+| **Theme & Design System** | [`docs/features/theme.md`](./features/theme.md) | Warm editorial Light/Dark themes (`Asul` & `Plus Jakarta Sans`) | Implemented |
 | **Authentication** | `docs/features/auth.md` | Sign-in, session persistence, and secure config loading | Planned |
 | **Hymnbook** | `docs/features/hymnbook.md` | Hymn browsing, search, and lyric sheet presentation | Planned |
 | **Chords** | `docs/features/chords.md` | Chord parsing, inline alignment, and transposition | Planned |
