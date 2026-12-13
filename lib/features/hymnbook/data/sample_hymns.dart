@@ -198,6 +198,7 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
     beats: '064',
     counts: '4 Count',
     category: HymnCategory.communion,
+    occasions: const <String>['Lent', 'Adoration'],
     verses: const <HymnVerse>[
       HymnVerse(
         label: 'Chorus',
@@ -229,6 +230,7 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
     beats: '045',
     counts: '4/4',
     category: HymnCategory.communion,
+    occasions: const <String>['Maundy Thursday', 'Adoration'],
     verses: const <HymnVerse>[
       HymnVerse(
         label: 'Chorus',
@@ -292,6 +294,7 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
     beats: '112',
     counts: '3 Count',
     category: HymnCategory.general,
+    occasions: const <String>['Lent', 'Funeral'],
     verses: const <HymnVerse>[
       HymnVerse(
         label: 'Verse 1',

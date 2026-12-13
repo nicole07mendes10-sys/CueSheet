@@ -331,7 +331,7 @@ String _formatSectionName(String raw) {
 /// Cleans raw OCR output into verse blocks compatible with `parseHymnVerses`
 /// and automatically extracts hymn number, page number, title, and subtitle.
 HymnOcrResult formatRecognizedHymnText(String rawText) {
-  final List<String> workingLines = _cleanRawLines(
+  final List<String> workingLines = cleanOcrRawLines(
     rawText,
     stripPageNumbers: false,
   );
@@ -345,20 +345,12 @@ HymnOcrResult formatRecognizedHymnText(String rawText) {
 
   // 1. Extract trailing standalone footer page number (e.g. `304`), keeping it
   // out of the lyric verses so it never becomes a trailing `Verse N` card.
-  String suggestedPageNumber = '';
-  final int lastNonEmptyIndex = workingLines.lastIndexWhere(
-    (String line) => line.isNotEmpty,
-  );
-  if (lastNonEmptyIndex > 0 &&
-      _standalonePageNumber.hasMatch(workingLines[lastNonEmptyIndex])) {
-    suggestedPageNumber = workingLines[lastNonEmptyIndex];
-    workingLines.removeRange(lastNonEmptyIndex, workingLines.length);
-    while (workingLines.isNotEmpty && workingLines.last.isEmpty) {
-      workingLines.removeLast();
-    }
-  }
+  final ({String pageNumber, List<String> lines}) footerStripped =
+      extractTrailingFooterPageNumber(workingLines);
+  final String suggestedPageNumber = footerStripped.pageNumber;
+  final List<String> linesWithoutFooter = footerStripped.lines;
 
-  if (workingLines.every(
+  if (linesWithoutFooter.every(
     (String line) => line.isEmpty || _standalonePageNumber.hasMatch(line),
   )) {
     return HymnOcrResult.error(
@@ -370,10 +362,10 @@ HymnOcrResult formatRecognizedHymnText(String rawText) {
 
   // 2. Extract top hymn number, title, and any subtitle/tune lines appearing
   // between the numbered title and the first explicit section marker.
-  final _ExtractedHeaderMetadata header = _extractTopHeaderMetadata(
-    workingLines,
+  final ExtractedHeaderMetadata header = extractTopHeaderMetadata(
+    linesWithoutFooter,
   );
-  final List<String> bodyLines = _removeMidBodyPageNumbers(
+  final List<String> bodyLines = removeMidBodyPageNumbers(
     header.remainingLines,
   );
   if (bodyLines.isEmpty) {
@@ -384,8 +376,7 @@ HymnOcrResult formatRecognizedHymnText(String rawText) {
     );
   }
 
-  final List<List<String>> rawBlocks = _splitIntoBlocks(bodyLines);
-  final List<HymnVerse> sections = _buildSectionsFromBlocks(rawBlocks);
+  final List<HymnVerse> sections = buildHymnSectionsFromLines(bodyLines);
   if (sections.isEmpty) {
     return HymnOcrResult.error(
       status: HymnOcrStatus.emptyText,
@@ -394,12 +385,7 @@ HymnOcrResult formatRecognizedHymnText(String rawText) {
     );
   }
 
-  final String formattedVersesText = sections
-      .map(
-        (HymnVerse section) => '${section.label}:\n${section.lines.join('\n')}',
-      )
-      .join('\n\n')
-      .trim();
+  final String formattedVersesText = formatHymnSectionsText(sections);
 
   return HymnOcrResult.success(
     rawText: rawText,
@@ -411,22 +397,55 @@ HymnOcrResult formatRecognizedHymnText(String rawText) {
   );
 }
 
+/// Formats [sections] into canonical `Label:\nlines` blocks separated by `\n\n`.
+String formatHymnSectionsText(List<HymnVerse> sections) {
+  return sections
+      .map(
+        (HymnVerse section) => '${section.label}:\n${section.lines.join('\n')}',
+      )
+      .join('\n\n')
+      .trim();
+}
+
 /// Parses multi-line editor or OCR [input] into immutable [HymnVerse] cards,
 /// handling both `Verse 1:`/`Chorus:`/`Bridge:` headings and shorthand markers
 /// (`Ch:`, `(a)`, `(b)`, `(bridge)`, or unlabeled blank-line paragraphs).
-List<HymnVerse> parseHymnSections(String input) {
-  final List<String> cleanedLines = _cleanRawLines(
+List<HymnVerse> parseHymnSections(
+  String input, {
+  int startingVerseNumber = 1,
+}) {
+  final List<String> cleanedLines = cleanOcrRawLines(
     input,
     stripPageNumbers: false,
   );
   if (cleanedLines.isEmpty) {
     return const <HymnVerse>[];
   }
-  final List<List<String>> rawBlocks = _splitIntoBlocks(cleanedLines);
-  return _buildSectionsFromBlocks(rawBlocks);
+  return buildHymnSectionsFromLines(
+    cleanedLines,
+    startingVerseNumber: startingVerseNumber,
+  );
 }
 
-List<String> _cleanRawLines(String rawText, {bool stripPageNumbers = true}) {
+/// Builds immutable [HymnVerse] cards from already-cleaned [lines], numbering
+/// verses sequentially from [startingVerseNumber].
+List<HymnVerse> buildHymnSectionsFromLines(
+  List<String> lines, {
+  int startingVerseNumber = 1,
+}) {
+  if (lines.isEmpty) {
+    return const <HymnVerse>[];
+  }
+  final List<List<String>> rawBlocks = _splitIntoBlocks(lines);
+  return _buildSectionsFromBlocks(
+    rawBlocks,
+    startingVerseNumber: startingVerseNumber,
+  );
+}
+
+/// Normalizes whitespace and removes stray OCR punctuation artifacts while
+/// optionally stripping standalone page numbers.
+List<String> cleanOcrRawLines(String rawText, {bool stripPageNumbers = true}) {
   final String normalizedNewlines = rawText
       .replaceAll('\r\n', '\n')
       .replaceAll('\r', '\n');
@@ -456,6 +475,99 @@ List<String> _cleanRawLines(String rawText, {bool stripPageNumbers = true}) {
   }
   return cleanedLines;
 }
+
+/// Extracts a trailing standalone numeric footer (`^\d{1,4}$`, e.g. `304`)
+/// from [lines] when present alongside content above it, returning the footer
+/// string (`''` when none) and the remaining lines.
+({String pageNumber, List<String> lines}) extractTrailingFooterPageNumber(
+  List<String> lines,
+) {
+  final List<String> working = List<String>.of(lines);
+  while (working.isNotEmpty && working.last.isEmpty) {
+    working.removeLast();
+  }
+  final int lastNonEmptyIndex = working.lastIndexWhere(
+    (String line) => line.isNotEmpty,
+  );
+  if (lastNonEmptyIndex > 0 &&
+      _standalonePageNumber.hasMatch(working[lastNonEmptyIndex])) {
+    final String footer = working[lastNonEmptyIndex];
+    working.removeRange(lastNonEmptyIndex, working.length);
+    while (working.isNotEmpty && working.last.isEmpty) {
+      working.removeLast();
+    }
+    return (pageNumber: footer, lines: working);
+  }
+  return (pageNumber: '', lines: working);
+}
+
+/// Removes standalone `^\d{1,4}$` numbers inside the lyric body.
+List<String> removeMidBodyPageNumbers(List<String> lines) =>
+    _removeMidBodyPageNumbers(lines);
+
+/// Returns `true` when [line] begins with an explicit section marker
+/// (`Ch:`, `(a)`, `(b)`, `(bridge)`, `Verse 1:`, optionally `1.`, etc.).
+bool hasOcrSectionMarker(String line, {bool allowNumbered = true}) =>
+    _isExplicitSectionMarker(line, allowNumbered: allowNumbered);
+
+/// Returns `true` when [line] is a standalone `^\d{1,4}$` token.
+bool isStandalonePageNumberLine(String line) =>
+    _standalonePageNumber.hasMatch(line.trim());
+
+/// Matches a standalone top header number (`26.` or `26`) returning digits, or `null`.
+String? matchStandaloneHeaderNumber(String line) =>
+    _standaloneHeaderNumber.firstMatch(line.trim())?.group(1);
+
+/// Matches a combined numbered title line (`26. SO THIS IS CHRISTMAS`), or `null`.
+({String number, String title})? matchCombinedNumberedHeader(String line) {
+  final RegExpMatch? match = _numberedHeaderPattern.firstMatch(line.trim());
+  if (match == null) {
+    return null;
+  }
+  return (number: match.group(1)!, title: match.group(2)!.trim());
+}
+
+/// Returns `true` if [line] looks like a valid hymn title string.
+bool looksLikeOcrTitleText(String line) => _looksLikeTitleText(line);
+
+/// Returns `true` if [text] contains >= 2 letters and all letters are uppercase.
+bool isAllCapsOcrText(String text) => _isAllCapsText(text);
+
+/// Converts ALL-CAPS titles to Title Case while preserving normal mixed-case titles.
+String formatOcrTitleCasing(String rawTitle) => _formatTitleCasing(rawTitle);
+
+/// Matches numbered verse marker lines (`1.`, `1)`, `(1)`).
+bool isNumberedVerseMarkerLine(String line) =>
+    _numberedVersePattern.hasMatch(line.trim());
+
+/// Metadata and remaining body extracted from the top of a hymn page.
+@immutable
+final class ExtractedHeaderMetadata {
+  /// Creates an immutable [ExtractedHeaderMetadata].
+  const ExtractedHeaderMetadata({
+    required this.suggestedNumber,
+    required this.suggestedTitle,
+    required this.suggestedAuthorOrTune,
+    required this.remainingLines,
+  });
+
+  /// Extracted hymn number, or `''`.
+  final String suggestedNumber;
+
+  /// Extracted title (Title Cased if ALL-CAPS), or `''`.
+  final String suggestedTitle;
+
+  /// Extracted subtitle/author/tune before the first marker, or `''`.
+  final String suggestedAuthorOrTune;
+
+  /// Body lines following the extracted header metadata.
+  final List<String> remainingLines;
+}
+
+/// Extracts top header metadata (`suggestedNumber`, `suggestedTitle`,
+/// `suggestedAuthorOrTune`) starting at index `0` of [lines].
+ExtractedHeaderMetadata extractTopHeaderMetadata(List<String> lines) =>
+    _extractTopHeaderMetadata(lines);
 
 List<List<String>> _splitIntoBlocks(List<String> lines) {
   final List<List<String>> blocks = <List<String>>[];
@@ -507,9 +619,12 @@ List<List<String>> _splitIntoBlocks(List<String> lines) {
   return merged;
 }
 
-List<HymnVerse> _buildSectionsFromBlocks(List<List<String>> blocks) {
+List<HymnVerse> _buildSectionsFromBlocks(
+  List<List<String>> blocks, {
+  int startingVerseNumber = 1,
+}) {
   final List<HymnVerse> sections = <HymnVerse>[];
-  int autoVerseNumber = 1;
+  int autoVerseNumber = startingVerseNumber;
 
   for (final List<String> block in blocks) {
     if (block.isEmpty) {
@@ -580,28 +695,13 @@ List<String> _removeMidBodyPageNumbers(List<String> lines) {
   return filtered;
 }
 
-@immutable
-final class _ExtractedHeaderMetadata {
-  const _ExtractedHeaderMetadata({
-    required this.suggestedNumber,
-    required this.suggestedTitle,
-    required this.suggestedAuthorOrTune,
-    required this.remainingLines,
-  });
-
-  final String suggestedNumber;
-  final String suggestedTitle;
-  final String suggestedAuthorOrTune;
-  final List<String> remainingLines;
-}
-
-_ExtractedHeaderMetadata _extractTopHeaderMetadata(List<String> lines) {
+ExtractedHeaderMetadata _extractTopHeaderMetadata(List<String> lines) {
   final List<String> remaining = List<String>.of(lines);
   while (remaining.isNotEmpty && remaining.first.isEmpty) {
     remaining.removeAt(0);
   }
   if (remaining.isEmpty) {
-    return _ExtractedHeaderMetadata(
+    return ExtractedHeaderMetadata(
       suggestedNumber: '',
       suggestedTitle: '',
       suggestedAuthorOrTune: '',
@@ -719,7 +819,7 @@ _ExtractedHeaderMetadata _extractTopHeaderMetadata(List<String> lines) {
     remaining.removeAt(0);
   }
 
-  return _ExtractedHeaderMetadata(
+  return ExtractedHeaderMetadata(
     suggestedNumber: suggestedNumber,
     suggestedTitle: suggestedTitle,
     suggestedAuthorOrTune: suggestedAuthorOrTune,

@@ -487,12 +487,29 @@ class _HymnHeaderCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              hymn.category.label.toUpperCase(),
-              style: textTheme.labelSmall?.copyWith(
-                color: colorScheme.primary,
-                letterSpacing: 0.8,
-              ),
+            Row(
+              children: <Widget>[
+                Text(
+                  hymn.category.label.toUpperCase(),
+                  style: textTheme.labelSmall?.copyWith(
+                    color: colorScheme.primary,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                if (hymn.occasions.isNotEmpty) ...<Widget>[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      hymn.occasions.join(' · '),
+                      style: textTheme.labelSmall?.copyWith(
+                        color: colorScheme.secondary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ],
             ),
             const SizedBox(height: 4),
             Text(hymn.title, style: textTheme.displayMedium),

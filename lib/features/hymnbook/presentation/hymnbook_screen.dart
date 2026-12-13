@@ -43,6 +43,7 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   HymnCategory? _selectedCategory;
+  String? _selectedOccasion;
 
   @override
   void dispose() {
@@ -55,7 +56,15 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
         .where((Hymn hymn) {
           final bool matchesCategory =
               _selectedCategory == null || hymn.category == _selectedCategory;
-          return matchesCategory && hymn.matchesQuery(_searchQuery);
+          final bool matchesOccasion =
+              _selectedOccasion == null ||
+              hymn.occasions.any(
+                (String tag) =>
+                    tag.toLowerCase() == _selectedOccasion!.toLowerCase(),
+              );
+          return matchesCategory &&
+              matchesOccasion &&
+              hymn.matchesQuery(_searchQuery);
         })
         .toList(growable: false);
   }
@@ -69,7 +78,52 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
     setState(() {
       _searchQuery = '';
       _selectedCategory = null;
+      _selectedOccasion = null;
     });
+  }
+
+  Future<void> _handleLongPressHymn(Hymn hymn) async {
+    _dismissKeyboard();
+    if (!widget.isAdminMode) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('Turn on Admin mode to classify hymn events.'),
+          ),
+        );
+      return;
+    }
+
+    final List<String>? updatedOccasions =
+        await showModalBottomSheet<List<String>>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (BuildContext sheetContext) => _OccasionClassifierSheet(
+            hymnTitle: hymn.title,
+            initialOccasions: hymn.occasions,
+          ),
+        );
+
+    if (updatedOccasions == null || !mounted) {
+      return;
+    }
+
+    widget.controller.updateHymn(hymn.copyWith(occasions: updatedOccasions));
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            updatedOccasions.isEmpty
+                ? 'Cleared event tags for "${hymn.title}".'
+                : 'Updated events for "${hymn.title}": ${updatedOccasions.join(', ')}',
+          ),
+        ),
+      );
   }
 
   void _openHymn(Hymn hymn) {
@@ -189,6 +243,45 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
               ),
             ),
             const SizedBox(height: 6),
+            SizedBox(
+              height: 34,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: <Widget>[
+                  _CategoryFilterPill(
+                    key: const Key('event_filter_all'),
+                    label: 'All Events',
+                    selected: _selectedOccasion == null,
+                    isSecondaryAccent: true,
+                    onSelected: () {
+                      setState(() {
+                        _selectedOccasion = null;
+                      });
+                    },
+                  ),
+                  ...kHymnOccasions.map(
+                    (String occasion) => Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: _CategoryFilterPill(
+                        key: Key('event_filter_$occasion'),
+                        label: occasion,
+                        selected: _selectedOccasion == occasion,
+                        isSecondaryAccent: true,
+                        onSelected: () {
+                          setState(() {
+                            _selectedOccasion = _selectedOccasion == occasion
+                                ? null
+                                : occasion;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
@@ -201,6 +294,7 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
                         style: textTheme.labelMedium,
                       ),
                       if (_selectedCategory != null ||
+                          _selectedOccasion != null ||
                           _searchQuery.trim().isNotEmpty) ...<Widget>[
                         const SizedBox(width: 8),
                         TextButton(
@@ -253,6 +347,7 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
                         return _HymnIndexRow(
                           hymn: hymn,
                           onTap: () => _openHymn(hymn),
+                          onLongPress: () => _handleLongPressHymn(hymn),
                         );
                       },
                     ),
@@ -267,19 +362,31 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
 
 class _CategoryFilterPill extends StatelessWidget {
   const _CategoryFilterPill({
+    super.key,
     required this.label,
     required this.selected,
     required this.onSelected,
+    this.isSecondaryAccent = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onSelected;
+  final bool isSecondaryAccent;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colorScheme = theme.colorScheme;
+    final Color selectedBg = isSecondaryAccent
+        ? colorScheme.secondaryContainer
+        : colorScheme.primaryContainer;
+    final Color selectedBorder = isSecondaryAccent
+        ? colorScheme.secondary
+        : colorScheme.primary;
+    final Color selectedText = isSecondaryAccent
+        ? colorScheme.onSecondaryContainer
+        : colorScheme.onPrimaryContainer;
 
     return FilterChip(
       label: Text(label),
@@ -291,24 +398,27 @@ class _CategoryFilterPill extends StatelessWidget {
       labelPadding: const EdgeInsets.symmetric(horizontal: 4),
       onSelected: (bool _) => onSelected(),
       backgroundColor: colorScheme.surfaceContainer,
-      selectedColor: colorScheme.primaryContainer,
+      selectedColor: selectedBg,
       side: BorderSide(
-        color: selected ? colorScheme.primary : colorScheme.outlineVariant,
+        color: selected ? selectedBorder : colorScheme.outlineVariant,
       ),
       labelStyle: theme.textTheme.labelMedium?.copyWith(
-        color: selected
-            ? colorScheme.onPrimaryContainer
-            : colorScheme.onSurfaceVariant,
+        color: selected ? selectedText : colorScheme.onSurfaceVariant,
       ),
     );
   }
 }
 
 class _HymnIndexRow extends StatelessWidget {
-  const _HymnIndexRow({required this.hymn, required this.onTap});
+  const _HymnIndexRow({
+    required this.hymn,
+    required this.onTap,
+    required this.onLongPress,
+  });
 
   final Hymn hymn;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -320,6 +430,7 @@ class _HymnIndexRow extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           child: Row(
@@ -370,6 +481,37 @@ class _HymnIndexRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (hymn.occasions.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 4,
+                        children: hymn.occasions
+                            .map(
+                              (String occasion) => Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colorScheme.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: colorScheme.outlineVariant,
+                                  ),
+                                ),
+                                child: Text(
+                                  occasion,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    fontSize: 10.5,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(growable: false),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -393,6 +535,115 @@ class _HymnIndexRow extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _OccasionClassifierSheet extends StatefulWidget {
+  const _OccasionClassifierSheet({
+    required this.hymnTitle,
+    required this.initialOccasions,
+  });
+
+  final String hymnTitle;
+  final List<String> initialOccasions;
+
+  @override
+  State<_OccasionClassifierSheet> createState() =>
+      _OccasionClassifierSheetState();
+}
+
+class _OccasionClassifierSheetState extends State<_OccasionClassifierSheet> {
+  late final Set<String> _selected = Set<String>.of(widget.initialOccasions);
+
+  void _toggleOccasion(String occasion) {
+    setState(() {
+      if (_selected.contains(occasion)) {
+        _selected.remove(occasion);
+      } else {
+        _selected.add(occasion);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final TextTheme textTheme = theme.textTheme;
+
+    return SingleChildScrollView(
+      key: const Key('occasion_picker_sheet'),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            widget.hymnTitle,
+            style: textTheme.titleLarge,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Classify Event / Occasion',
+            style: textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: kHymnOccasions
+                .map(
+                  (String occasion) => FilterChip(
+                    key: Key('occasion_chip_$occasion'),
+                    label: Text(occasion),
+                    selected: _selected.contains(occasion),
+                    onSelected: (bool _) => _toggleOccasion(occasion),
+                  ),
+                )
+                .toList(growable: false),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: OutlinedButton(
+                  key: const Key('clear_occasions_button'),
+                  onPressed: () {
+                    setState(() {
+                      _selected.clear();
+                    });
+                  },
+                  child: const Text('Clear'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton.icon(
+                  key: const Key('save_occasions_button'),
+                  onPressed: () {
+                    final List<String> ordered = kHymnOccasions
+                        .where(_selected.contains)
+                        .toList(growable: false);
+                    Navigator.of(context).pop(ordered);
+                  },
+                  icon: const Icon(Icons.check, size: 18),
+                  label: const Text('Save'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -440,7 +691,7 @@ class _EmptyHymnbookState extends StatelessWidget {
             ElevatedButton(
               key: const Key('empty_clear_filters_button'),
               onPressed: onClearFilters,
-              child: const Text('Clear filters'),
+              child: const Text('Clear Filters'),
             ),
           ],
         ),

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../application/hymn_ocr_formatter.dart';
 import '../application/hymnbook_controller.dart';
+import '../application/hymnbook_page_parser.dart';
 import '../data/count_options_repository.dart';
 import '../data/hymn_ocr_service.dart';
 import '../domain/hymn.dart';
@@ -62,6 +63,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
   late final TextEditingController _beatsController;
   late final TextEditingController _versesController;
   late HymnCategory _selectedCategory;
+  late List<String> _selectedOccasions;
   late String _selectedCount;
   List<String> _customCounts = <String>[];
   late final HymnOcrService _ocrService =
@@ -101,6 +103,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
       text: hymn == null ? '' : formatHymnVerses(hymn.verses),
     );
     _selectedCategory = hymn?.category ?? HymnCategory.general;
+    _selectedOccasions = List<String>.of(hymn?.occasions ?? const <String>[]);
     unawaited(_loadCustomCounts());
   }
 
@@ -230,7 +233,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     }
   }
 
-  Future<void> _openScanSourceSheet() async {
+  Future<void> _openScanSourceSheet({bool isContinuationPage = false}) async {
     if (_isScanning) {
       return;
     }
@@ -249,10 +252,17 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text('Scan Lyrics from Photo', style: textTheme.titleLarge),
+              Text(
+                isContinuationPage
+                    ? 'Scan Next Page'
+                    : 'Scan Lyrics from Photo',
+                style: textTheme.titleLarge,
+              ),
               const SizedBox(height: 4),
               Text(
-                'Extract printed lyrics offline, then edit typos and add [Chord] brackets.',
+                isContinuationPage
+                    ? 'Scan page 2 to continue lyrics without replacing your title, hymn number, or page number.'
+                    : 'Extract printed lyrics offline, then edit typos and add [Chord] brackets.',
                 style: textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
@@ -309,6 +319,18 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
       _showFeedback(
         result.errorMessage ?? 'No readable lyrics were detected in that photo.',
       );
+      return;
+    }
+
+    if (isContinuationPage) {
+      final String continuationSource = result.rawText.trim().isNotEmpty
+          ? result.rawText
+          : result.formattedLyrics;
+      _versesController.text = appendContinuationPageLyrics(
+        existingLyrics: _versesController.text,
+        nextPageRawText: continuationSource,
+      );
+      _showFeedback('Next page lyrics appended.');
       return;
     }
 
@@ -436,6 +458,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
       beats: _beatsController.text.trim(),
       counts: _selectedCount,
       category: _selectedCategory,
+      occasions: _selectedOccasions,
       verses: parsedVerses,
       audioTracks: existing?.audioTracks ?? const <HymnAudioTrack>[],
     );
@@ -744,6 +767,43 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                               hintText: 'e.g. Robert Robinson · NETTLETON',
                             ),
                           ),
+                          const SizedBox(height: 14),
+                          Text(
+                            'Event / Occasion (Opt.)',
+                            style: textTheme.labelMedium?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: kHymnOccasions
+                                .map(
+                                  (String occasion) => FilterChip(
+                                    key: Key('editor_occasion_$occasion'),
+                                    label: Text(occasion),
+                                    visualDensity: VisualDensity.compact,
+                                    selected: _selectedOccasions.contains(
+                                      occasion,
+                                    ),
+                                    onSelected: (bool selected) {
+                                      setState(() {
+                                        if (selected) {
+                                          if (!_selectedOccasions.contains(
+                                            occasion,
+                                          )) {
+                                            _selectedOccasions.add(occasion);
+                                          }
+                                        } else {
+                                          _selectedOccasions.remove(occasion);
+                                        }
+                                      });
+                                    },
+                                  ),
+                                )
+                                .toList(growable: false),
+                          ),
                         ],
                       ),
                     ),
@@ -897,31 +957,70 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                             style: textTheme.bodySmall,
                           ),
                           const SizedBox(height: 10),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton.icon(
-                              key: const Key('scan_lyrics_button'),
-                              onPressed: _isScanning
-                                  ? null
-                                  : _openScanSourceSheet,
-                              icon: _isScanning
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
+                          ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _versesController,
+                            builder:
+                                (
+                                  BuildContext context,
+                                  TextEditingValue versesValue,
+                                  Widget? child,
+                                ) {
+                                  final bool hasExistingLyrics =
+                                      versesValue.text.trim().isNotEmpty;
+                                  return Column(
+                                    children: <Widget>[
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: OutlinedButton.icon(
+                                          key: const Key('scan_lyrics_button'),
+                                          onPressed: _isScanning
+                                              ? null
+                                              : () => _openScanSourceSheet(),
+                                          icon: _isScanning
+                                              ? const SizedBox(
+                                                  width: 16,
+                                                  height: 16,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                )
+                                              : const Icon(
+                                                  Icons
+                                                      .document_scanner_outlined,
+                                                  size: 18,
+                                                ),
+                                          label: Text(
+                                            _isScanning
+                                                ? 'Scanning hymn...'
+                                                : 'Scan Lyrics from Photo',
+                                          ),
+                                        ),
                                       ),
-                                    )
-                                  : const Icon(
-                                      Icons.document_scanner_outlined,
-                                      size: 18,
-                                    ),
-                              label: Text(
-                                _isScanning
-                                    ? 'Scanning hymn...'
-                                    : 'Scan Lyrics from Photo',
-                              ),
-                            ),
+                                      if (hasExistingLyrics) ...<Widget>[
+                                        const SizedBox(height: 8),
+                                        SizedBox(
+                                          width: double.infinity,
+                                          child: OutlinedButton.icon(
+                                            key: const Key(
+                                              'scan_next_page_button',
+                                            ),
+                                            onPressed: _isScanning
+                                                ? null
+                                                : () => _openScanSourceSheet(
+                                                    isContinuationPage: true,
+                                                  ),
+                                            icon: const Icon(
+                                              Icons.post_add_outlined,
+                                              size: 18,
+                                            ),
+                                            label: const Text('Scan Next Page'),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  );
+                                },
                           ),
                           const SizedBox(height: 8),
                           SizedBox(

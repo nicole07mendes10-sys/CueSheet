@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cuesheet/features/hymnbook/application/chord_word_editor.dart';
 import 'package:cuesheet/features/hymnbook/application/hymn_ocr_formatter.dart';
 import 'package:cuesheet/features/hymnbook/application/hymnbook_controller.dart';
+import 'package:cuesheet/features/hymnbook/application/hymnbook_page_parser.dart';
 import 'package:cuesheet/features/hymnbook/data/count_options_repository.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_audio_service.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_ocr_service.dart';
@@ -1594,6 +1595,8 @@ Prone to wander, Lord I feel it.
       final Finder countDropdown = find.byKey(
         const Key('editor_counts_dropdown'),
       );
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
       await tester.ensureVisible(countDropdown);
       await tester.pumpAndSettle();
       await tester.tap(countDropdown);
@@ -2161,6 +2164,574 @@ Let's stop all the fight
       );
     },
   );
+
+  test(
+    'parseMultiPageHymnbook keeps spanning hymns together, merges split verses, and splits mid-page new hymns',
+    () {
+      // 1. Single hymn spanning 2 pages: page 304 ((a), Ch:, (b)) + page 305 ((c), footer 305).
+      final List<ParsedHymnDraft> spanningDrafts = parseMultiPageHymnbook(
+        const <RawHymnbookPage>[
+          RawHymnbookPage(
+            rawText: '''
+26. SO THIS IS CHRISTMAS
+War is over if you want it (2)
+
+(a) And so this is Christmas
+And what have you done
+
+Ch: A very Merry Christmas
+And a happy New Year
+
+(b) And so this is Christmas
+For weak and for strong
+
+304
+''',
+          ),
+          RawHymnbookPage(
+            rawText: '''
+(c) And so this is Christmas
+For black and for white
+
+305
+''',
+          ),
+        ],
+      );
+
+      expect(spanningDrafts.length, 1);
+      final ParsedHymnDraft hymn26 = spanningDrafts.first;
+      expect(hymn26.number, '26');
+      expect(hymn26.pageNumber, '304');
+      expect(hymn26.title, 'So This Is Christmas');
+      expect(hymn26.authorOrTune, 'War is over if you want it (2)');
+
+      final List<HymnVerse> spanningCards = parseHymnVerses(
+        hymn26.formattedLyrics,
+      );
+      expect(
+        spanningCards.map((HymnVerse v) => v.label).toList(),
+        <String>['Verse 1', 'Chorus', 'Verse 2', 'Verse 3'],
+      );
+      expect(spanningCards[3].lines, <String>[
+        'And so this is Christmas',
+        'For black and for white',
+      ]);
+
+      // 2. Split verse across page break + mid-page new hymn on page 305.
+      final List<ParsedHymnDraft> splitAndMidPage = parseMultiPageHymnbook(
+        const <RawHymnbookPage>[
+          RawHymnbookPage(
+            rawText: '''
+26. SO THIS IS CHRISTMAS
+
+(a) Line 1 of verse a
+Line 2 of verse a
+
+Ch: Chorus line 1
+Chorus line 2
+
+(b) Line 1 of verse b
+Line 2 of verse b
+
+304
+''',
+          ),
+          RawHymnbookPage(
+            rawText: '''
+Line 3 of verse b
+Line 4 of verse b
+
+27. JOY TO THE WORLD
+(a) Joy to the world, the Lord is come
+Let earth receive her King
+
+305
+''',
+          ),
+        ],
+      );
+
+      expect(splitAndMidPage.length, 2);
+      final ParsedHymnDraft first = splitAndMidPage[0];
+      final ParsedHymnDraft second = splitAndMidPage[1];
+
+      expect(first.number, '26');
+      expect(first.pageNumber, '304');
+      final List<HymnVerse> firstCards = parseHymnVerses(first.formattedLyrics);
+      expect(firstCards.length, 3);
+      expect(firstCards[2].label, 'Verse 2');
+      expect(firstCards[2].lines, <String>[
+        'Line 1 of verse b',
+        'Line 2 of verse b',
+        'Line 3 of verse b',
+        'Line 4 of verse b',
+      ]);
+
+      expect(second.number, '27');
+      expect(second.pageNumber, '305');
+      expect(second.title, 'Joy To The World');
+      final List<HymnVerse> secondCards = parseHymnVerses(
+        second.formattedLyrics,
+      );
+      expect(secondCards.length, 1);
+      expect(secondCards[0].label, 'Verse 1');
+      expect(secondCards[0].lines, <String>[
+        'Joy to the world, the Lord is come',
+        'Let earth receive her King',
+      ]);
+    },
+  );
+
+  test(
+    'appendContinuationPageLyrics preserves existing verse numbering and appends (c) as Verse 3',
+    () {
+      const String existing = '''
+Verse 1:
+And so this is Christmas
+And what have you done
+
+Chorus:
+A very Merry Christmas
+
+Verse 2:
+For weak and for strong
+For rich and the poor ones''';
+
+      const String page2Raw = '''
+(c) For black and for white
+For yellow and red ones
+
+305
+''';
+
+      final String combined = appendContinuationPageLyrics(
+        existingLyrics: existing,
+        nextPageRawText: page2Raw,
+      );
+      final List<HymnVerse> sections = parseHymnVerses(combined);
+      expect(
+        sections.map((HymnVerse v) => v.label).toList(),
+        <String>['Verse 1', 'Chorus', 'Verse 2', 'Verse 3'],
+      );
+      expect(sections[3].lines, <String>[
+        'For black and for white',
+        'For yellow and red ones',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'Scan Next Page appends page 2 lyrics cleanly without overwriting page 1 metadata',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+      final _FakeHymnOcrService fakeOcr = _FakeHymnOcrService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnEditorScreen(
+            controller: controller,
+            ocrService: fakeOcr,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially Scan Next Page is hidden while lyrics are empty.
+      expect(find.byKey(const Key('scan_next_page_button')), findsNothing);
+
+      // Scan Page 1.
+      fakeOcr.nextResult = const OcrRecognitionResult.success(
+        rawText: '26. SO THIS IS CHRISTMAS\n304',
+        formattedVersesText:
+            'Verse 1:\nAnd so this is Christmas\n\nVerse 2:\nFor weak and for strong',
+        suggestedNumber: '26',
+        suggestedPageNumber: '304',
+        suggestedTitle: 'So This Is Christmas',
+        suggestedAuthorOrTune: 'War is over if you want it (2)',
+      );
+      final Finder scanBtn = find.byKey(const Key('scan_lyrics_button'));
+      await tester.ensureVisible(scanBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(scanBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('scan_source_gallery')));
+      await tester.pumpAndSettle();
+
+      // Now Scan Next Page button appears.
+      final Finder nextPageBtn = find.byKey(
+        const Key('scan_next_page_button'),
+      );
+      expect(nextPageBtn, findsOneWidget);
+
+      // Scan Page 2 (which has a different footer 305 and continuation (c)).
+      fakeOcr.nextResult = const OcrRecognitionResult.success(
+        rawText: '(c) For black and for white\n\n305',
+        formattedVersesText: 'Verse 1:\nFor black and for white',
+        suggestedNumber: '99',
+        suggestedPageNumber: '305',
+        suggestedTitle: 'Wrong Overwrite Title',
+        suggestedAuthorOrTune: 'Wrong Subtitle',
+      );
+      await tester.ensureVisible(nextPageBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(nextPageBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('scan_source_camera')));
+      await tester.pumpAndSettle();
+
+      final TextField numberField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_number_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final TextField pageField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_page_number_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final TextField titleField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_title_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final TextField authorField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_author_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final TextField versesField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_verses_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+
+      // Page 1 metadata preserved; page 2 continuation numbered Verse 3 with footer 305 stripped.
+      expect(numberField.controller?.text, '26');
+      expect(pageField.controller?.text, '304');
+      expect(titleField.controller?.text, 'So This Is Christmas');
+      expect(authorField.controller?.text, 'War is over if you want it (2)');
+      expect(
+        versesField.controller?.text,
+        'Verse 1:\nAnd so this is Christmas\n\n'
+        'Verse 2:\nFor weak and for strong\n\n'
+        'Verse 3:\nFor black and for white',
+      );
+    },
+  );
+
+  test(
+    'Hymn.occasions supports backward-compatible JSON, deduplication, and search matching',
+    () {
+      final Map<String, Object?> legacyJson = <String, Object?>{
+        'id': 'legacy-1',
+        'number': 42,
+        'title': 'Legacy Hymn',
+        'musicalKey': 'G',
+        'tempoBpm': 80,
+        'beats': '045',
+        'counts': '4/4',
+        'category': 'general',
+        'verses': <Map<String, Object?>>[
+          <String, Object?>{
+            'label': 'Verse 1',
+            'lines': <String>['Sing to the Lord'],
+            'isChorus': false,
+          },
+        ],
+      };
+
+      final Hymn legacyHymn = Hymn.fromJson(legacyJson);
+      expect(legacyHymn.occasions, isEmpty);
+
+      final Hymn tagged = legacyHymn.copyWith(
+        occasions: const <String>[
+          ' Lent ',
+          'Good Friday',
+          'Lent',
+          '',
+          'Christmas',
+        ],
+      );
+      expect(tagged.occasions, const <String>[
+        'Lent',
+        'Good Friday',
+        'Christmas',
+      ]);
+
+      final Hymn roundTripped = Hymn.fromJson(tagged.toJson());
+      expect(roundTripped.occasions, const <String>[
+        'Lent',
+        'Good Friday',
+        'Christmas',
+      ]);
+      expect(roundTripped.matchesQuery('christmas'), isTrue);
+      expect(roundTripped.matchesQuery('Good Friday'), isTrue);
+      expect(roundTripped.matchesQuery('Wedding'), isFalse);
+    },
+  );
+
+  testWidgets('Event filter chips filter HymnbookScreen and Clear Filters resets', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const CueSheetApp());
+    await tester.pumpAndSettle();
+
+    // Seed data tags Bless the Lord, My Soul + Amazing Grace with Lent.
+    await tester.tap(find.byKey(const Key('event_filter_Lent')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bless the Lord, My Soul'), findsOneWidget);
+    expect(find.text('Amazing Grace'), findsOneWidget);
+    expect(find.text('Be Thou My Vision'), findsNothing);
+
+    // Tapping the active event chip again clears back to All Events.
+    await tester.tap(find.byKey(const Key('event_filter_Lent')));
+    await tester.pumpAndSettle();
+    expect(find.text('Be Thou My Vision'), findsOneWidget);
+
+    // Selecting an event with no tagged hymns shows the empty state + Clear Filters.
+    await tester.tap(find.byKey(const Key('event_filter_Christmas')));
+    await tester.pumpAndSettle();
+    expect(find.text('No matching hymns'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('empty_clear_filters_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Holy, Holy, Holy'), findsOneWidget);
+    expect(find.text('Be Thou My Vision'), findsOneWidget);
+
+    // Selecting an event then tapping All Events clears it cleanly.
+    await tester.dragUntilVisible(
+      find.byKey(const Key('event_filter_Adoration')),
+      find
+          .descendant(
+            of: find.byWidgetPredicate(
+              (Widget widget) =>
+                  widget is ListView && widget.scrollDirection == Axis.horizontal,
+            ),
+            matching: find.byType(Scrollable),
+          )
+          .last,
+      const Offset(-200, 0),
+    );
+    await tester.ensureVisible(
+      find.byKey(const Key('event_filter_Adoration')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('event_filter_Adoration')));
+    await tester.pumpAndSettle();
+    expect(find.text('One Bread, One Body'), findsOneWidget);
+    expect(find.text('Be Thou My Vision'), findsNothing);
+
+    await tester.dragUntilVisible(
+      find.byKey(const Key('event_filter_all')),
+      find
+          .descendant(
+            of: find.byWidgetPredicate(
+              (Widget widget) =>
+                  widget is ListView && widget.scrollDirection == Axis.horizontal,
+            ),
+            matching: find.byType(Scrollable),
+          )
+          .last,
+      const Offset(200, 0),
+    );
+    await tester.ensureVisible(find.byKey(const Key('event_filter_all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('event_filter_all')));
+    await tester.pumpAndSettle();
+    expect(find.text('Be Thou My Vision'), findsOneWidget);
+  });
+
+  test(
+    'Updating hymn occasions persists cleanly across LocalJsonHymnRepository reload',
+    () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'cuesheet_occasions_persist_',
+      );
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final HymnbookController controller = HymnbookController(
+        repository: LocalJsonHymnRepository(
+          directoryProvider: () async => tempDir,
+        ),
+      );
+      await controller.load();
+
+      final Hymn original = controller.findById('hymn-104')!;
+      controller.updateHymn(
+        original.copyWith(occasions: const <String>['Lent', 'Good Friday']),
+      );
+      await controller.flush();
+
+      final HymnbookController reloaded = HymnbookController(
+        repository: LocalJsonHymnRepository(
+          directoryProvider: () async => tempDir,
+        ),
+      );
+      await reloaded.load();
+      expect(
+        reloaded.findById('hymn-104')?.occasions,
+        const <String>['Lent', 'Good Friday'],
+      );
+    },
+  );
+
+  testWidgets(
+    'Long-press quick classify requires Admin mode and updates occasions live',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      bool isAdmin = false;
+      StateSetter? outerSetState;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              outerSetState = setState;
+              return Scaffold(
+                body: HymnbookScreen(
+                  controller: controller,
+                  isAdminMode: isAdmin,
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Member mode (Admin OFF): long-press warns and does not open sheet.
+      await tester.longPress(find.text('Be Thou My Vision'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Turn on Admin mode to classify hymn events.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('occasion_picker_sheet')), findsNothing);
+      expect(controller.findById('hymn-104')?.occasions, isEmpty);
+
+      // Dismiss SnackBar and switch to Admin ON.
+      ScaffoldMessenger.of(
+        tester.element(find.byType(HymnbookScreen)),
+      ).hideCurrentSnackBar();
+      outerSetState?.call(() {
+        isAdmin = true;
+      });
+      await tester.pumpAndSettle();
+
+      // 2. Admin mode (Admin ON): long-press opens sheet and saves multi-select tags.
+      await tester.longPress(find.text('Be Thou My Vision'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('occasion_picker_sheet')), findsOneWidget);
+
+      final Finder lentChip = find.byKey(const Key('occasion_chip_Lent'));
+      await tester.ensureVisible(lentChip);
+      await tester.tap(lentChip);
+      await tester.pumpAndSettle();
+
+      final Finder goodFridayChip = find.byKey(
+        const Key('occasion_chip_Good Friday'),
+      );
+      await tester.ensureVisible(goodFridayChip);
+      await tester.tap(goodFridayChip);
+      await tester.pumpAndSettle();
+
+      final Finder saveSheetButton = find.byKey(
+        const Key('save_occasions_button'),
+      );
+      await tester.ensureVisible(saveSheetButton);
+      await tester.tap(saveSheetButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.findById('hymn-104')?.occasions,
+        const <String>['Lent', 'Good Friday'],
+      );
+
+      // Verify the hymn now appears under both Event filter chips.
+      await tester.tap(find.byKey(const Key('event_filter_Lent')));
+      await tester.pumpAndSettle();
+      expect(find.text('Be Thou My Vision'), findsOneWidget);
+
+      await tester.dragUntilVisible(
+        find.byKey(const Key('event_filter_Good Friday')),
+        find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (Widget widget) =>
+                    widget is ListView &&
+                    widget.scrollDirection == Axis.horizontal,
+              ),
+              matching: find.byType(Scrollable),
+            )
+            .last,
+        const Offset(-200, 0),
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('event_filter_Good Friday')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('event_filter_Good Friday')));
+      await tester.pumpAndSettle();
+      expect(find.text('Be Thou My Vision'), findsOneWidget);
+    },
+  );
+
+  testWidgets('HymnEditorScreen assigns Event / Occasion tags and saves them', (
+    WidgetTester tester,
+  ) async {
+    final HymnbookController controller = HymnbookController();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HymnEditorScreen(controller: controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('editor_title_field')),
+      'O Come, All Ye Faithful',
+    );
+    await tester.enterText(
+      find.byKey(const Key('editor_verses_field')),
+      'Verse 1:\nO come, all ye faithful, joyful and triumphant',
+    );
+
+    final Finder christmasChip = find.byKey(
+      const Key('editor_occasion_Christmas'),
+    );
+    await tester.ensureVisible(christmasChip);
+    await tester.tap(christmasChip);
+    await tester.pumpAndSettle();
+
+    final Finder saveButton = find.byKey(const Key('save_hymn_button'));
+    await tester.ensureVisible(saveButton);
+    await tester.tap(saveButton);
+    await tester.pumpAndSettle();
+
+    final Hymn saved = controller.hymns.firstWhere(
+      (Hymn h) => h.title == 'O Come, All Ye Faithful',
+    );
+    expect(saved.occasions, const <String>['Christmas']);
+  });
 }
 
 class _FakeHymnOcrService implements HymnOcrService {

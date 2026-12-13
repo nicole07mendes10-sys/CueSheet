@@ -2,6 +2,21 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/json_parsing.dart';
 
+/// Event / occasion classification tags supported across CueSheet's Hymnbook.
+const List<String> kHymnOccasions = <String>[
+  'Christmas',
+  'Lent',
+  'Easter',
+  'Wedding',
+  'Mother Mary',
+  'Novena',
+  'Adoration',
+  'Funeral',
+  'Good Friday',
+  'Maundy Thursday',
+  'Holy Saturday',
+];
+
 /// Liturgical or service category for organizing hymns.
 enum HymnCategory {
   entrance('Entrance'),
@@ -271,14 +286,31 @@ final class Hymn {
     required this.beats,
     required this.counts,
     required this.category,
+    List<String> occasions = const <String>[],
     required List<HymnVerse> verses,
     List<HymnAudioTrack> audioTracks = const <HymnAudioTrack>[],
   }) : assert(
          audioTracks.length <= maxAudioTracks,
          'A hymn cannot exceed $maxAudioTracks reference audio tracks.',
        ),
+       occasions = List<String>.unmodifiable(_sanitizeOccasions(occasions)),
        verses = List<HymnVerse>.unmodifiable(verses),
        audioTracks = List<HymnAudioTrack>.unmodifiable(audioTracks);
+
+  static List<String> _sanitizeOccasions(List<String> rawOccasions) {
+    final Set<String> seenLower = <String>{};
+    final List<String> cleaned = <String>[];
+    for (final String item in rawOccasions) {
+      final String trimmed = item.trim();
+      if (trimmed.isEmpty) {
+        continue;
+      }
+      if (seenLower.add(trimmed.toLowerCase())) {
+        cleaned.add(trimmed);
+      }
+    }
+    return cleaned;
+  }
 
   /// Reconstructs a [Hymn] from strictly typed JSON.
   factory Hymn.fromJson(Map<String, Object?> json) {
@@ -293,6 +325,9 @@ final class Hymn {
               .take(maxAudioTracks)
               .map(HymnAudioTrack.fromJson)
               .toList(growable: false);
+    final List<String> occasions = json['occasions'] == null
+        ? const <String>[]
+        : JsonParsing.readStringList(json, 'occasions');
 
     final _ParsedLegacyReference parsedRef = _parseLegacyNumberCodeAndPage(json);
     final String rawBeats =
@@ -321,6 +356,7 @@ final class Hymn {
       category: HymnCategory.fromName(
         JsonParsing.readRequiredString(json, 'category'),
       ),
+      occasions: occasions,
       verses: verseMaps.map(HymnVerse.fromJson).toList(growable: false),
       audioTracks: tracks,
     );
@@ -477,6 +513,9 @@ final class Hymn {
   /// Service placement category.
   final HymnCategory category;
 
+  /// Optional Event / Occasion classification tags (e.g. `Christmas`, `Lent`).
+  final List<String> occasions;
+
   /// Ordered verses and choruses with inline bracketed chords.
   final List<HymnVerse> verses;
 
@@ -511,6 +550,7 @@ final class Hymn {
       'beats': beats,
       'counts': counts,
       'category': category.name,
+      if (occasions.isNotEmpty) 'occasions': occasions,
       'verses': verses.map((HymnVerse verse) => verse.toJson()).toList(),
       'audioTracks': audioTracks
           .map((HymnAudioTrack track) => track.toJson())
@@ -532,6 +572,7 @@ final class Hymn {
     String? beats,
     String? counts,
     HymnCategory? category,
+    List<String>? occasions,
     List<HymnVerse>? verses,
     List<HymnAudioTrack>? audioTracks,
   }) {
@@ -547,13 +588,14 @@ final class Hymn {
       beats: beats ?? this.beats,
       counts: counts ?? this.counts,
       category: category ?? this.category,
+      occasions: occasions ?? this.occasions,
       verses: verses ?? this.verses,
       audioTracks: audioTracks ?? this.audioTracks,
     );
   }
 
   /// Returns `true` when [query] matches the hymn number, code, page number,
-  /// title, author, or lyrics.
+  /// title, author, occasion tags, or lyrics.
   bool matchesQuery(String query) {
     final String normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) {
@@ -572,6 +614,11 @@ final class Hymn {
       return true;
     }
     if (authorOrTune.toLowerCase().contains(normalized)) {
+      return true;
+    }
+    if (occasions.any(
+      (String tag) => tag.toLowerCase().contains(normalized),
+    )) {
       return true;
     }
     return verses.any(
