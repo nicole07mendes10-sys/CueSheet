@@ -27,7 +27,7 @@ class HymnReaderScreen extends StatefulWidget {
     this.setlistController,
     this.setlistId,
     this.initialEntryIndex,
-    this.initialShowChords = true,
+    this.initialShowChords,
     this.audioPickerService,
     this.audioPlayerService,
   });
@@ -51,7 +51,8 @@ class HymnReaderScreen extends StatefulWidget {
   final int? initialEntryIndex;
 
   /// Initial visibility for inline chords above lyrics.
-  final bool initialShowChords;
+  /// Defaults to `true` when [isAdminMode] is ON and `false` (Lyrics mode) in User mode.
+  final bool? initialShowChords;
 
   /// Optional audio picker override (defaults to [LocalHymnAudioPickerService]).
   final HymnAudioPickerService? audioPickerService;
@@ -64,7 +65,7 @@ class HymnReaderScreen extends StatefulWidget {
 }
 
 class _HymnReaderScreenState extends State<HymnReaderScreen> {
-  late bool _showChords = widget.initialShowChords;
+  late bool _showChords = widget.initialShowChords ?? widget.isAdminMode;
   late int _currentEntryIndex = widget.initialEntryIndex ?? 0;
   int _transposeSemitones = 0;
   String? _trackedHymnSignature;
@@ -81,6 +82,14 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
       widget.controller.findById(_resolveEffectiveHymnId()),
     );
     widget.controller.addListener(_handleCatalogChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant HymnReaderScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isAdminMode && !widget.isAdminMode) {
+      _showChords = false;
+    }
   }
 
   @override
@@ -402,14 +411,16 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
                           ],
                         ),
                       ),
-                      const Divider(height: 1),
-                      _TransposeControlBar(
-                        activeKey: activeMusicalKey,
-                        semitones: _transposeSemitones,
-                        onDecrease: () => _shiftTranspose(-1),
-                        onIncrease: () => _shiftTranspose(1),
-                        onReset: _resetTranspose,
-                      ),
+                      if (_showChords) ...<Widget>[
+                        const Divider(height: 1),
+                        _TransposeControlBar(
+                          activeKey: activeMusicalKey,
+                          semitones: _transposeSemitones,
+                          onDecrease: () => _shiftTranspose(-1),
+                          onIncrease: () => _shiftTranspose(1),
+                          onReset: _resetTranspose,
+                        ),
+                      ],
                     ],
                   ),
                 ),

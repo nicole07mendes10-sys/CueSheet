@@ -756,7 +756,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                                   textInputAction: TextInputAction.next,
                                   decoration: const InputDecoration(
                                     labelText: 'Beats (Opt.)',
-                                    hintText: '045, 112',
+                                    hintText: 'e.g. 077',
                                   ),
                                 ),
                               ),
@@ -774,7 +774,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                                     textInputAction: TextInputAction.next,
                                     decoration: const InputDecoration(
                                       labelText: 'Tempo (BPM)',
-                                      hintText: '100',
+                                      hintText: 'e.g. 101',
                                     ),
                                     validator: _validateTempo,
                                   ),

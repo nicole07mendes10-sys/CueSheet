@@ -88,20 +88,33 @@ void main() {
       expect(find.text('3/4'), findsOneWidget);
       expect(find.text('Chord G'), findsOneWidget);
 
-      // Chords visible by default.
+      // User mode (Admin OFF) starts in Lyrics mode with chords & Transpose hidden.
+      expect(find.text('D/F#'), findsNothing);
+      expect(find.text('Cmaj9'), findsNothing);
+      expect(find.byKey(const Key('transpose_up_button')), findsNothing);
+      expect(find.byKey(const Key('transpose_down_button')), findsNothing);
+      expect(
+        find.text('Be Thou my Vision, O Lord of my heart;'),
+        findsOneWidget,
+      );
+
+      // Toggle Show Chords ON -> reveals inline chords and Transpose bar.
+      await tester.tap(find.byKey(const Key('show_chords_switch')));
+      await tester.pumpAndSettle();
+
       expect(find.text('D/F#'), findsWidgets);
       expect(find.text('Cmaj9'), findsWidgets);
+      expect(find.byKey(const Key('transpose_up_button')), findsOneWidget);
+      expect(find.byKey(const Key('transpose_down_button')), findsOneWidget);
 
-      // Toggle Show Chords off for vocalist view.
+      // Toggle Show Chords OFF -> hides chords and Transpose bar again.
       await tester.tap(find.byKey(const Key('show_chords_switch')));
       await tester.pumpAndSettle();
 
       expect(find.text('D/F#'), findsNothing);
       expect(find.text('Cmaj9'), findsNothing);
-      expect(
-        find.text('Be Thou my Vision, O Lord of my heart;'),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('transpose_up_button')), findsNothing);
+      expect(find.byKey(const Key('transpose_down_button')), findsNothing);
 
       await tester.scrollUntilVisible(
         find.text('Reference Audios (2 / 5)'),
@@ -1368,6 +1381,11 @@ Prone to wander, Lord I feel it.
       );
       await tester.pumpAndSettle();
 
+      // User mode hides Transpose until Chords mode is turned ON.
+      expect(find.byKey(const Key('transpose_key_pill')), findsNothing);
+      await tester.tap(find.byKey(const Key('show_chords_switch')));
+      await tester.pumpAndSettle();
+
       expect(
         find.descendant(
           of: find.byKey(const Key('transpose_key_pill')),
@@ -1637,6 +1655,114 @@ Prone to wander, Lord I feel it.
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text('12/8').last, findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Beats and Tempo use single numeric hints and preserve leading zeros like 077',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnEditorScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final TextField beatsTextField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_beats_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final TextField tempoTextField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_tempo_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(beatsTextField.decoration?.hintText, 'e.g. 077');
+      expect(beatsTextField.decoration?.hintText, isNot(contains(',')));
+      expect(tempoTextField.decoration?.hintText, 'e.g. 101');
+      expect(tempoTextField.decoration?.hintText, isNot(contains(',')));
+
+      await tester.enterText(
+        find.byKey(const Key('editor_title_field')),
+        'Leading Zero Beats Song',
+      );
+      await tester.enterText(
+        find.byKey(const Key('editor_beats_field')),
+        '077',
+      );
+      await tester.enterText(
+        find.byKey(const Key('editor_tempo_field')),
+        '101',
+      );
+      await tester.enterText(
+        find.byKey(const Key('editor_verses_field')),
+        'Verse 1:\n[G]Sing praise.',
+      );
+
+      await tester.tap(find.byKey(const Key('appbar_save_hymn_button')));
+      await tester.pumpAndSettle();
+
+      final Hymn saved = controller.hymns.firstWhere(
+        (Hymn h) => h.title == 'Leading Zero Beats Song',
+      );
+      expect(saved.beats, '077');
+      expect(saved.tempoBpm, 101);
+    },
+  );
+
+  testWidgets(
+    'Admin mode starts with Chords and Transpose visible and hides both when switched to Lyrics or User mode',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnReaderScreen(
+            hymnId: 'hymn-104',
+            controller: controller,
+            isAdminMode: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Admin starts with Chords ON and Transpose bar visible.
+      expect(find.text('D/F#'), findsWidgets);
+      expect(find.byKey(const Key('transpose_up_button')), findsOneWidget);
+
+      // Toggling Lyrics mode hides Transpose.
+      await tester.tap(find.byKey(const Key('show_chords_switch')));
+      await tester.pumpAndSettle();
+      expect(find.text('D/F#'), findsNothing);
+      expect(find.byKey(const Key('transpose_up_button')), findsNothing);
+
+      // Turn Chords back ON, then switch Admin OFF -> resets cleanly to Lyrics mode.
+      await tester.tap(find.byKey(const Key('show_chords_switch')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('transpose_up_button')), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnReaderScreen(
+            hymnId: 'hymn-104',
+            controller: controller,
+            isAdminMode: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('D/F#'), findsNothing);
+      expect(find.byKey(const Key('transpose_up_button')), findsNothing);
     },
   );
 }
