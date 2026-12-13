@@ -14,9 +14,10 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
    - The compact metadata header displays `Key of ...`, `Beats`, `Tempo (BPM)`, and `Counts`.
    - The **Show Chords** switch (`Key('show_chords_switch')`) toggles between Musician view (aligned `[Chord]` annotations above words/syllables via `ChordLyricLine`) and Vocalist view (`stripInlineChords`).
    - Below the verses, the **Reference Audios (`X / 5`)** card lists attached choir/part clips (label, file/clip name, and duration).
-3. **Admin Mode: Adding & Editing Hymns (`HymnEditorScreen`)**:
+3. **Admin Mode: Adding, Scanning (OCR) & Editing Hymns (`HymnEditorScreen`)**:
    - Toggling **Admin** ON in `AppShell` highlights `Admin ON` in the `AppBar`, reveals an **Add Hymn** button (`Key('add_hymn_button')`) on `HymnbookScreen`, and reveals **Edit Hymn** (`Key('edit_hymn_button')`) plus reference audio management controls in `HymnReaderScreen`.
    - `HymnEditorScreen` edits metadata (Number, Title, Author/Tune, Category) and the 4 core choir properties (**Tempo (BPM)**, **Beats**, **Counts**, and **Chords** via Musical Key + multi-line `[Chord]` verse markup).
+   - **Scan Lyrics from Photo** (`Key('scan_lyrics_button')`) opens a Camera / Gallery bottom sheet, runs offline ML Kit text recognition (`MlKitHymnOcrService` on iOS/Android with `NSCameraUsageDescription` & `NSPhotoLibraryUsageDescription` in `ios/Runner/Info.plist`), formats verses via `formatRecognizedHymnText`, pre-fills empty Title/Lyrics (or prompts **Append to Lyrics** / **Replace Lyrics** for multi-page scans), and leaves everything editable for `[Chord]` markup.
    - Saving validates inputs, updates `HymnbookController`, and reflects changes live in both `HymnReaderScreen` and `HymnbookScreen`.
 4. **Admin Mode: Per-Hymn Reference Audio Slots (`X / 5`)**:
    - Inside `HymnReaderScreen`, admins can attach up to `Hymn.maxAudioTracks` (`5`) tracks via **Add Audio Track** (`Key('add_audio_track_button')`) and remove tracks via each row's delete button.
@@ -26,8 +27,11 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 
 ### Files
 - `lib/features/hymnbook/domain/hymn.dart`
+- `lib/features/hymnbook/domain/hymn_ocr_result.dart`
 - `lib/features/hymnbook/data/sample_hymns.dart`
+- `lib/features/hymnbook/data/hymn_ocr_service.dart`
 - `lib/features/hymnbook/application/hymnbook_controller.dart`
+- `lib/features/hymnbook/application/hymn_ocr_formatter.dart`
 - `lib/features/hymnbook/presentation/hymnbook_screen.dart`
 - `lib/features/hymnbook/presentation/hymn_reader_screen.dart`
 - `lib/features/hymnbook/presentation/hymn_editor_screen.dart`
@@ -38,12 +42,16 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 - **`HymnAudioTrack`** (`@immutable final class`): Holds `id`, `label` (e.g., `Full Choir`, `Soprano`), `fileNameOrUrl`, and `durationLabel`.
 - **`HymnVerse`** (`@immutable final class`): Holds `label`, `lines`, `isChorus`, and `plainLyrics`.
 - **`Hymn`** (`@immutable final class`): Holds `id`, `number`, `title`, `authorOrTune`, `musicalKey`, `tempoBpm`, `beats`, `counts`, `category`, `verses`, and `audioTracks` (asserting `audioTracks.length <= Hymn.maxAudioTracks` where `maxAudioTracks = 5`).
+- **`HymnOcrResult` / `HymnScanSource` / `HymnOcrStatus`**: Strictly typed OCR result holding `status`, `rawText`, `formattedVersesText`, optional `suggestedTitle`, and `errorMessage`.
+- **`HymnOcrService` / `MlKitHymnOcrService`**: Platform-guarded (`!kIsWeb && (Platform.isIOS || Platform.isAndroid)`) image picker + ML Kit Latin text recognizer abstraction.
 - **`HymnbookController`** (`ChangeNotifier`): Owns the live, number-sorted catalog (`addHymn`, `updateHymn`, `findById`, `addAudioTrack`, `removeAudioTrack`), enforcing the 5-track limit on `addAudioTrack`.
 - **`AppShell`**: Owns the shared `HymnbookController` instance, 2-tab `NavigationBar` (`Hymnbook`, `Setlists`), and `_isAdminMode` toggle.
-- **`HymnEditorScreen`**: Stateful `Form` supporting create and edit modes with `parseHymnVerses` / `formatHymnVerses` helpers.
+- **`HymnEditorScreen`**: Stateful `Form` supporting create/edit modes, `parseHymnVerses` / `formatHymnVerses` helpers, and `_openScanSourceSheet` OCR workflow.
 
 ## Edge Cases & Error Handling
 
+- **OCR Cancellations, Empty Scans, Permissions & Desktop Guard**: Cancelling `ImagePicker` returns `null` silently; empty/noise-only images return `HymnOcrStatus.emptyText` with a `SnackBar`; denied camera/photo permissions map to `HymnOcrStatus.permissionDenied` with Settings guidance; desktop/web platforms return `HymnOcrStatus.unsupportedPlatform` cleanly instead of throwing missing-plugin exceptions.
+- **Multi-Page Hymn Scanning**: When the lyrics box already contains text, `HymnEditorScreen` preserves existing verses and Title, prompting the admin to **Append to Lyrics** or **Replace Lyrics** rather than silently overwriting.
 - **Duplicate or Invalid Hymn Input**: `HymnEditorScreen` rejects blank titles, blank authors/beats/counts/keys, empty lyrics, non-numeric or out-of-range tempos (`< 20` or `> 260` BPM), and duplicate hymn numbers (excluding the currently edited hymn).
 - **Strict 5-Clip Audio Limit**: Both `Hymn` (`assert(audioTracks.length <= 5)`), `HymnbookController.addAudioTrack` (returns `false` when full), and `HymnReaderScreen` (disables button and shows `"Max 5 audio clips reached"`) enforce the per-hymn cap. Removing a track immediately re-enables adding a new clip.
 - **Long Hymn Titles on Mobile**: `HymnbookScreen` uses compact `Asul` sizing (`16px`) and `maxLines: 2` so long titles such as *"All Creatures of Our God and King"* and *"Make Me a Channel of Your Peace"* stay readable on iPhone screens.
@@ -55,5 +63,5 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 ## Verification Checklist
 
 - [x] `flutter analyze` passes with zero issues and no `dynamic` types.
-- [x] `flutter test` passes (`test/widget_test.dart` and `test/hymnbook_test.dart` covering the 2-tab `AppShell`, Admin Mode toggle, adding a hymn, editing Tempo/Beats/Counts/Chords, search/category filtering, keyboard dismissal on search submit/tap-outside/scroll, `Show Chords` toggle, and enforcing the 5-audio clip cap).
+- [x] `flutter test` passes (`test/widget_test.dart` and `test/hymnbook_test.dart` covering the 2-tab `AppShell`, Admin Mode toggle, adding a hymn, editing Tempo/Beats/Counts/Chords, OCR formatting & Camera/Gallery scan/append/replace/error flows, search/category filtering, keyboard dismissal on search submit/tap-outside/scroll, `Show Chords` toggle, and enforcing the 5-audio clip cap).
 - [ ] Visual check on iOS Simulator (Light & Dark modes): Compact `HymnbookScreen` rows, 2-tab `NavigationBar`, `Admin` header chip, `HymnEditorScreen` form scrolling, and `HymnReaderScreen` metadata + Reference Audios (`X / 5`) card.

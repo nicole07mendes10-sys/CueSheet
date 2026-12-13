@@ -15,6 +15,7 @@
 - [x] `HymnReaderScreen` with `Key`/`Beats`/`Tempo`/`Counts` metadata, `Show Chords` toggle, `ChordLyricLine` inline alignment, and **Reference Audios (`X / 5`)** slot management.
 - [x] `AppShell` 2-tab bottom `NavigationBar` (`Hymnbook`, `Setlists`) + `Admin` mode toggle + Light/Dark theme toggle.
 - [x] `HymnEditorScreen` for creating and editing hymns (Metadata, Tempo, Beats, Counts, Key, `[Chord]` verses) with validation.
+- [x] Offline Photo-to-Text OCR hymn scanning (`HymnOcrService` / `MlKitHymnOcrService`, `formatRecognizedHymnText`, iOS Camera/Photo permissions, Camera/Gallery sheet, and Append/Replace multi-page support).
 - [x] Keyboard dismissal UX fixes (`TextInputAction.search`, `onSubmitted`, `onTapOutside`, `ScrollViewKeyboardDismissBehavior.onDrag`, translucent `GestureDetector`).
 - [x] Widget/unit tests (`test/widget_test.dart`, `test/hymnbook_test.dart`) and `docs/features/hymnbook.md`.
 

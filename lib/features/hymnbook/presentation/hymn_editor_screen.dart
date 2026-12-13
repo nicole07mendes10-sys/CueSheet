@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../application/hymnbook_controller.dart';
+import '../data/hymn_ocr_service.dart';
 import '../domain/hymn.dart';
+import '../domain/hymn_ocr_result.dart';
 
 /// Admin form screen for creating a new [Hymn] or editing an existing one.
 class HymnEditorScreen extends StatefulWidget {
@@ -11,6 +13,7 @@ class HymnEditorScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.existingHymn,
+    this.ocrService,
   });
 
   /// Live hymnbook state controller.
@@ -18,6 +21,9 @@ class HymnEditorScreen extends StatefulWidget {
 
   /// Hymn to edit, or `null` when creating a new hymn.
   final Hymn? existingHymn;
+
+  /// Optional OCR service override (defaults to [MlKitHymnOcrService]).
+  final HymnOcrService? ocrService;
 
   @override
   State<HymnEditorScreen> createState() => _HymnEditorScreenState();
@@ -35,6 +41,9 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
   late final TextEditingController _countsController;
   late final TextEditingController _versesController;
   late HymnCategory _selectedCategory;
+  late final HymnOcrService _ocrService =
+      widget.ocrService ?? MlKitHymnOcrService();
+  bool _isScanning = false;
 
   bool get _isEditing => widget.existingHymn != null;
 
@@ -76,6 +85,157 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
 
   void _dismissKeyboard() {
     FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  Future<void> _openScanSourceSheet() async {
+    if (_isScanning) {
+      return;
+    }
+    _dismissKeyboard();
+
+    final HymnScanSource? source = await showModalBottomSheet<HymnScanSource>(
+      context: context,
+      useSafeArea: true,
+      builder: (BuildContext sheetContext) {
+        final TextTheme textTheme = Theme.of(sheetContext).textTheme;
+        final ColorScheme colorScheme = Theme.of(sheetContext).colorScheme;
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text('Scan Lyrics from Photo', style: textTheme.titleLarge),
+              const SizedBox(height: 4),
+              Text(
+                'Extract printed lyrics offline, then edit typos and add [Chord] brackets.',
+                style: textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                key: const Key('scan_source_camera'),
+                leading: Icon(
+                  Icons.photo_camera_outlined,
+                  color: colorScheme.primary,
+                ),
+                title: Text(HymnScanSource.camera.label),
+                subtitle: const Text('Photograph a printed hymnal or choir sheet'),
+                onTap: () => Navigator.of(sheetContext).pop(HymnScanSource.camera),
+              ),
+              ListTile(
+                key: const Key('scan_source_gallery'),
+                leading: Icon(
+                  Icons.photo_library_outlined,
+                  color: colorScheme.primary,
+                ),
+                title: Text(HymnScanSource.gallery.label),
+                subtitle: const Text('Select a hymn photo from your library'),
+                onTap: () => Navigator.of(sheetContext).pop(HymnScanSource.gallery),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (source == null || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _isScanning = true;
+    });
+
+    HymnOcrResult? result;
+    try {
+      result = await _ocrService.scanFromSource(source);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isScanning = false;
+        });
+      }
+    }
+
+    if (!mounted || result == null) {
+      return;
+    }
+
+    if (!result.hasLyrics) {
+      _showFeedback(
+        result.errorMessage ?? 'No readable lyrics were detected in that photo.',
+      );
+      return;
+    }
+
+    final String? suggestedTitle = result.suggestedTitle;
+    if (_titleController.text.trim().isEmpty &&
+        suggestedTitle != null &&
+        suggestedTitle.trim().isNotEmpty) {
+      _titleController.text = suggestedTitle.trim();
+    }
+
+    final String existingLyrics = _versesController.text.trim();
+    if (existingLyrics.isEmpty) {
+      _versesController.text = result.formattedVersesText;
+      _showFeedback('Scanned lyrics added. Review text and add [Chord] markers.');
+      return;
+    }
+
+    final _OcrMergeAction? action = await showDialog<_OcrMergeAction>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Existing Lyrics Found'),
+          content: const Text(
+            'Do you want to append the newly scanned verses after your existing lyrics or replace them?',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              key: const Key('ocr_replace_button'),
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_OcrMergeAction.replace),
+              child: const Text('Replace Lyrics'),
+            ),
+            ElevatedButton(
+              key: const Key('ocr_append_button'),
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_OcrMergeAction.append),
+              child: const Text('Append to Lyrics'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted || action == null) {
+      return;
+    }
+
+    if (action == _OcrMergeAction.append) {
+      _versesController.text =
+          '${_versesController.text.trimRight()}\n\n${result.formattedVersesText}';
+      _showFeedback('Scanned lyrics appended.');
+    } else {
+      _versesController.text = result.formattedVersesText;
+      _showFeedback('Lyrics replaced with scanned text.');
+    }
+  }
+
+  void _showFeedback(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(message),
+        ),
+      );
   }
 
   void _save() {
@@ -372,6 +532,31 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                         'Place chords in brackets before words or syllables, e.g. [G]Come, Thou [D/F#]Fount. Separate verses with a blank line; prefix a section with "Chorus:" to highlight it.',
                         style: textTheme.bodySmall,
                       ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          key: const Key('scan_lyrics_button'),
+                          onPressed: _isScanning ? null : _openScanSourceSheet,
+                          icon: _isScanning
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.document_scanner_outlined,
+                                  size: 18,
+                                ),
+                          label: Text(
+                            _isScanning
+                                ? 'Scanning hymn...'
+                                : 'Scan Lyrics from Photo',
+                          ),
+                        ),
+                      ),
                       const SizedBox(height: 12),
                       TextFormField(
                         key: const Key('editor_verses_field'),
@@ -460,3 +645,5 @@ List<HymnVerse> parseHymnVerses(String input) {
 
   return parsed;
 }
+
+enum _OcrMergeAction { append, replace }

@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>CueSheet uses the camera to photograph printed hymn sheets and extract lyrics into text.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>CueSheet accesses your photo library so you can select hymn sheet images and extract lyrics into text.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

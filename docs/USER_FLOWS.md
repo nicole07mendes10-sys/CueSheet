@@ -17,10 +17,12 @@
 
 ## Flow 2: Choir Admin Managing Hymns & Reference Audio Slots (Implemented — Stage 1)
 1. **Enable Admin Mode:** Admin taps the `Admin` chip (`Key('admin_mode_toggle')`) in `AppShell`'s `AppBar`; the chip highlights as `Admin ON` and subtitle updates to `CueSheet · Admin Mode`.
-2. **Add a New Hymn:**
+2. **Add a New Hymn (Manual or Photo-to-Text OCR):**
    - Admin taps **Add Hymn** (`Key('add_hymn_button')`) on `HymnbookScreen` to open `HymnEditorScreen`.
-   - Admin fills Metadata (`Number`, `Category`, `Title`, `Author or Tune`), the 4 choir cues (**Tempo (BPM)**, **Beats**, **Counts**, **Musical Key**), and **Lyrics & Inline Chords** (using `[G]` syntax and optional `Chorus:` headings).
-   - Tapping **Save** (`Key('save_hymn_button')`) validates inputs (including duplicate hymn numbers) and immediately inserts the hymn into `HymnbookScreen` sorted by number.
+   - Admin fills Metadata (`Number`, `Category`, `Title`, `Author or Tune`) and the 4 choir cues (**Tempo (BPM)**, **Beats**, **Counts**, **Musical Key**).
+   - For lyrics, Admin can type directly or tap **Scan Lyrics from Photo** (`Key('scan_lyrics_button')`), pick **Take Photo (Camera)** or **Choose from Gallery**, and extract printed lyrics offline via on-device ML Kit.
+   - If the lyrics box is empty, formatted verses populate directly (and an empty Title field auto-fills if a standalone title header is detected); if lyrics already exist (e.g., scanning page 2), Admin chooses **Append to Lyrics** or **Replace Lyrics**.
+   - Admin tweaks any OCR typos, inserts inline `[G]` chord brackets, and taps **Save** (`Key('save_hymn_button')`) to insert the hymn into `HymnbookScreen` sorted by number.
 3. **Edit Tempo, Beats, Counts & Chords:**
    - Admin opens any hymn in `HymnReaderScreen` and taps **Edit Hymn** (`Key('edit_hymn_button')`) in the `AppBar`.
    - Admin updates Tempo, Beats, Counts, Key, or `[Chord]` lyrics and saves.

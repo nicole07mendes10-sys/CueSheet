@@ -2,9 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:cuesheet/features/hymnbook/application/hymn_ocr_formatter.dart';
 import 'package:cuesheet/features/hymnbook/application/hymnbook_controller.dart';
+import 'package:cuesheet/features/hymnbook/data/hymn_ocr_service.dart';
 import 'package:cuesheet/features/hymnbook/data/sample_hymns.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
+import 'package:cuesheet/features/hymnbook/domain/hymn_ocr_result.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_editor_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_reader_screen.dart';
 import 'package:cuesheet/main.dart';
@@ -365,4 +368,165 @@ void main() {
     expect(stripInlineChords(raw), 'Be Thou my Vision, O Lord of my heart;');
     expect(sampleHymns, isNotEmpty);
   });
+
+  test('formatRecognizedHymnText cleans artifacts, extracts title, and formats verses', () {
+    const String rawOcr = '''
+104. Be Thou My Vision
+
+|
+1. Be Thou my   Vision, O Lord of my heart;
+Naught be all else to me, save that Thou art.
+
+Chorus
+Thou my best Thought, by day or by night,
+Waking or sleeping, Thy presence my light.
+42
+''';
+
+    final HymnOcrResult result = formatRecognizedHymnText(rawOcr);
+    expect(result.hasLyrics, isTrue);
+    expect(result.suggestedTitle, 'Be Thou My Vision');
+    expect(
+      result.formattedVersesText,
+      'Verse 1:\n'
+      'Be Thou my Vision, O Lord of my heart;\n'
+      'Naught be all else to me, save that Thou art.\n\n'
+      'Chorus:\n'
+      'Thou my best Thought, by day or by night,\n'
+      'Waking or sleeping, Thy presence my light.',
+    );
+
+    final List<HymnVerse> parsed = parseHymnVerses(result.formattedVersesText);
+    expect(parsed.length, 2);
+    expect(parsed[0].label, 'Verse 1');
+    expect(parsed[1].label, 'Chorus');
+    expect(parsed[1].isChorus, isTrue);
+
+    final HymnOcrResult empty = formatRecognizedHymnText('   \n | \n 12 \n ');
+    expect(empty.hasLyrics, isFalse);
+    expect(empty.status, HymnOcrStatus.emptyText);
+  });
+
+  testWidgets(
+    'HymnEditorScreen scans lyrics into empty fields and supports append/replace/errors',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController();
+      final _FakeHymnOcrService fakeOcr = _FakeHymnOcrService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnEditorScreen(
+            controller: controller,
+            ocrService: fakeOcr,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Finder scanButton = find.byKey(const Key('scan_lyrics_button'));
+      await tester.ensureVisible(scanButton);
+
+      // 1. Scan into empty editor -> populates lyrics + suggestedTitle.
+      fakeOcr.nextResult = const HymnOcrResult.success(
+        rawText: 'Come Thou Fount\n\nCome Thou Fount of every blessing',
+        formattedVersesText: 'Verse 1:\nCome Thou Fount of every blessing',
+        suggestedTitle: 'Come Thou Fount',
+      );
+      await tester.tap(scanButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Take Photo (Camera)'), findsOneWidget);
+      expect(find.text('Choose from Gallery'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('scan_source_gallery')));
+      await tester.pumpAndSettle();
+
+      expect(fakeOcr.lastSource, HymnScanSource.gallery);
+      final TextFormField titleField = tester.widget<TextFormField>(
+        find.byKey(const Key('editor_title_field')),
+      );
+      final TextFormField versesField = tester.widget<TextFormField>(
+        find.byKey(const Key('editor_verses_field')),
+      );
+      expect(titleField.controller!.text, 'Come Thou Fount');
+      expect(
+        versesField.controller!.text,
+        'Verse 1:\nCome Thou Fount of every blessing',
+      );
+
+      // 2. Scan page 2 -> prompts Append vs Replace, and keeps existing Title.
+      fakeOcr.nextResult = const HymnOcrResult.success(
+        rawText: 'Here I raise my Ebenezer',
+        formattedVersesText: 'Verse 2:\nHere I raise my Ebenezer',
+        suggestedTitle: 'Different Heading',
+      );
+      await tester.ensureVisible(scanButton);
+      await tester.tap(scanButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('scan_source_camera')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Existing Lyrics Found'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ocr_append_button')));
+      await tester.pumpAndSettle();
+
+      expect(titleField.controller!.text, 'Come Thou Fount');
+      expect(
+        versesField.controller!.text,
+        'Verse 1:\nCome Thou Fount of every blessing\n\n'
+        'Verse 2:\nHere I raise my Ebenezer',
+      );
+
+      // 3. Scan with Replace Lyrics.
+      fakeOcr.nextResult = const HymnOcrResult.success(
+        rawText: 'Replaced text',
+        formattedVersesText: 'Verse 1:\nReplaced text',
+      );
+      await tester.ensureVisible(scanButton);
+      await tester.tap(scanButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('scan_source_gallery')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('ocr_replace_button')));
+      await tester.pumpAndSettle();
+
+      expect(versesField.controller!.text, 'Verse 1:\nReplaced text');
+
+      // 4. Cancelled picker (null) -> silent no-op.
+      fakeOcr.nextResult = null;
+      await tester.ensureVisible(scanButton);
+      await tester.tap(scanButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('scan_source_camera')));
+      await tester.pumpAndSettle();
+      expect(versesField.controller!.text, 'Verse 1:\nReplaced text');
+
+      // 5. Empty OCR error -> displays SnackBar error message.
+      fakeOcr.nextResult = const HymnOcrResult.error(
+        status: HymnOcrStatus.emptyText,
+        errorMessage: 'No readable lyrics were detected in that image.',
+      );
+      await tester.ensureVisible(scanButton);
+      await tester.tap(scanButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('scan_source_gallery')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('No readable lyrics were detected in that image.'),
+        findsOneWidget,
+      );
+    },
+  );
+}
+
+class _FakeHymnOcrService implements HymnOcrService {
+  HymnOcrResult? nextResult;
+  HymnScanSource? lastSource;
+
+  @override
+  Future<HymnOcrResult?> scanFromSource(HymnScanSource source) async {
+    lastSource = source;
+    return nextResult;
+  }
 }

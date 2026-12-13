@@ -24,12 +24,13 @@
   - Compact metadata header (`Key of ...`, `Beats`, `Tempo BPM`, `Counts`).
   - Toggleable **Show Chords** switch (`Musician view` with inline `[Chord]` alignment above words/syllables vs. `Vocalist view` with chords stripped cleanly).
 
-### 4.2 Four Editable Musical Cues (Implemented — Stage 1 Admin)
+### 4.2 Four Editable Musical Cues & Offline Photo-to-Text OCR (Implemented — Stage 1 Admin)
 Admins can create new hymns or edit existing hymns (`HymnEditorScreen`) to maintain:
 1. **Tempo (`tempoBpm`)**: Integer beats per minute (`20–260 BPM`).
 2. **Beats (`beats`)**: Time signature or beat grouping (e.g., `4/4`, `3/4`, `6/8`).
 3. **Counts (`counts`)**: Choir entry or bar cue (e.g., `4-beat count-in`, `1-2-3-4`, `3 counts (pickup)`).
 4. **Chords (`musicalKey` + `verses`)**: Musical key and multi-line verses using inline `[Chord]` bracket markup (e.g., `[G]Be Thou my [D/F#]Vision`).
+- **Offline Photo-to-Text OCR (`Scan Lyrics from Photo`)**: Admins can photograph a printed hymnal page (Camera) or select an image (Gallery) on iOS/Android to extract and format lyrics offline via on-device ML Kit, append multi-page scans, and add `[Chord]` brackets before saving.
 
 ### 4.3 Per-Hymn Reference Audio Slots (Slots Implemented — Stage 1; Real Upload & Playback — Stage 3)
 - Reference audio lives **inside each hymn** (`Reference Audios (X / 5)`) rather than in a standalone bottom navigation tab.

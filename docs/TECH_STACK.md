@@ -6,7 +6,8 @@
 | :--- | :--- | :--- |
 | **Framework & SDK** | Flutter `3.50.1` · Dart `^3.14.0` | Cross-platform UI targeting iOS, Android, and Windows (`material_ui: ^1.1.0`, `cupertino_icons: ^1.0.8`). |
 | **Typography & Theme** | `google_fonts: ^9.0.0` | Material 3 (`useMaterial3: true`) Light & Dark themes pairing `Asul` and `Plus Jakarta Sans`. |
-| **State Management** | Flutter `ChangeNotifier` + `ListenableBuilder` | Lightweight, dependency-free reactive state (`HymnbookController`) with strict typing (zero `dynamic`). |
+| **Photo Picking & Offline OCR** | `image_picker: ^1.2.4` · `google_mlkit_text_recognition: ^1.0.3` | Camera/gallery capture with iOS SwiftPM (`Info.plist` usage descriptions) and on-device Latin ML Kit OCR behind `HymnOcrService` (guarded on desktop/web). |
+| **State Management** | Flutter `ChangeNotifier` + `ListenableBuilder` | Lightweight, dependency-free reactive state (`HymnbookController`, `SetlistController`) with strict typing (zero `dynamic`). |
 | **Static Analysis** | `flutter_lints: ^6.0.0` | Enforced via `analysis_options.yaml` and `flutter analyze`. |
 | **Automated Testing** | `flutter_test` | Widget and controller unit tests in `test/widget_test.dart` and `test/hymnbook_test.dart` (with `GoogleFonts.config.allowRuntimeFetching = false`). |
 
