@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | **Framework & SDK** | Flutter `3.50.1` · Dart `^3.14.0` | Cross-platform UI targeting iOS, Android, and Windows (`material_ui: ^1.1.0`, `cupertino_icons: ^1.0.8`). |
 | **Typography & Theme** | `google_fonts: ^9.0.0` | Material 3 (`useMaterial3: true`) Light & Dark themes pairing `Asul` and `Plus Jakarta Sans`. |
-| **Photo Picking & Offline OCR** | `image_picker: ^1.2.4` · `google_mlkit_text_recognition: ^1.0.3` | Camera/gallery capture with iOS SwiftPM (`Info.plist` usage descriptions) and on-device Latin ML Kit OCR behind `HymnOcrService` (guarded on desktop/web). |
+| **Photo Picking & Offline OCR** | `image_picker: ^1.2.4` · `google_mlkit_text_recognition: ^1.0.3` | Camera/gallery capture with iOS SwiftPM (`google-mlkit-swiftpm` `9.0.3`, `Info.plist` usage descriptions, `-ObjC`/`-all_load` `OTHER_LDFLAGS`, and `ios/Runner/LatinOCRResources.bundle`) and on-device Latin ML Kit OCR behind `HymnOcrService` (guarded on desktop/web). |
 | **Local Persistence** | `path_provider: ^2.1.6` | Stores strictly typed JSON (`cuesheet_hymns.json`, `cuesheet_setlists.json`) and persistent `audio/` clips inside `getApplicationDocumentsDirectory()`. |
 | **Audio File Picking & Playback** | `file_picker: ^13.6.1` · `just_audio: ^0.10.6` | Picks lightweight audio files (`<= 10 MB`, `.m4a`/`.mp3`/`.aac`/`.ogg`/`.wav`) and plays/seeks one track at a time inside `HymnReaderScreen`. |
 | **State Management** | Flutter `ChangeNotifier` + `ListenableBuilder` | Lightweight, dependency-free reactive state (`HymnbookController`, `SetlistController`, `HymnAudioPlayerService`) with strict typing (zero `dynamic`). |
