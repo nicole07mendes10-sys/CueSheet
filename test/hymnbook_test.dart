@@ -3186,26 +3186,67 @@ For yellow and red ones
       await tester.pump(const Duration(milliseconds: 500));
       expect(position.pixels, greaterThan(offsetBeforeSlow));
 
-      // Manual drag (e.g. scrolling back up) pauses Auto-Scroll immediately.
-      await tester.drag(
-        find.byType(SingleChildScrollView),
-        const Offset(0, 120),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Start Scroll'), findsOneWidget);
-
-      // Reaching the bottom stops Auto-Scroll automatically.
-      position.jumpTo(position.maxScrollExtent - 5.0);
+      // Mid-hymn manual drag yields cleanly during drag and resumes downward after release.
+      position.jumpTo(400.0);
       await tester.pump();
-      await tester.tap(toggleButton);
+      expect(find.text('Pause Scroll'), findsOneWidget);
+
+      final TestGesture dragGesture = await tester.startGesture(
+        const Offset(200, 300),
+      );
+      await dragGesture.moveBy(const Offset(0, 120));
+      await tester.pump();
+      final double offsetWhileHolding = position.pixels;
+      expect(offsetWhileHolding, lessThan(400.0));
+      await tester.pump(const Duration(milliseconds: 400));
+      // Yields while held: offset does not fight finger downward.
+      expect(position.pixels, closeTo(offsetWhileHolding, 0.5));
+      await dragGesture.up();
+      await tester.pump(const Duration(milliseconds: 600));
+      final double offsetAfterRelease = position.pixels;
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(position.pixels, greaterThan(offsetAfterRelease));
+      expect(find.text('Pause Scroll'), findsOneWidget);
+
+      // Reaching the bottom parks cleanly with Auto-Scroll STILL ON (Pause Scroll shown).
+      position.jumpTo(position.maxScrollExtent - 5.0);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(position.pixels, closeTo(position.maxScrollExtent, 0.5));
+      expect(find.text('Pause Scroll'), findsOneWidget);
+
+      // Scrolling up after reaching the bottom automatically resumes Auto-Scroll downward.
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, 220),
+      );
+      await tester.pump(const Duration(milliseconds: 800));
+      final double resumedBaseline = position.pixels;
+      expect(resumedBaseline, lessThan(position.maxScrollExtent - 100.0));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(position.pixels, greaterThan(resumedBaseline));
+
+      // Tapping Pause Scroll turns Auto-Scroll OFF and keeps it OFF on subsequent manual drags.
+      await tester.tap(toggleButton);
+      await tester.pump();
       expect(find.text('Start Scroll'), findsOneWidget);
 
-      // Restart from top and pop mid-scroll to verify clean ticker & wake disposal.
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, 120),
+      );
+      await tester.pumpAndSettle();
+      final double pausedOffset = position.pixels;
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(position.pixels, closeTo(pausedOffset, 0.5));
+      expect(find.text('Start Scroll'), findsOneWidget);
+
+      // Turn back ON from top and pop mid-scroll to verify clean ticker & wake disposal.
       position.jumpTo(0.0);
       await tester.pump();
       await tester.tap(toggleButton);

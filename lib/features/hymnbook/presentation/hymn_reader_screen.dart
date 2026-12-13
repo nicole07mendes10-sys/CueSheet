@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -83,6 +82,8 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
   int _transposeSemitones = 0;
   bool _keepScreenAwake = true;
   bool _isAutoScrolling = false;
+  bool _isUserDragging = false;
+  bool _isApplyingAutoScrollJump = false;
   bool _isAutoScrollMenuOpen = false;
   ReaderPreferences _preferences = ReaderPreferences();
   String? _trackedHymnSignature;
@@ -187,7 +188,7 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
 
   void _toggleAutoScroll() {
     if (_isAutoScrolling) {
-      _stopAutoScroll();
+      _turnOffAutoScroll();
       return;
     }
     if (!_scrollController.hasClients) {
@@ -206,18 +207,19 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
       return;
     }
     if (position.pixels >= position.maxScrollExtent - 0.5) {
-      _scrollController.jumpTo(0);
+      _jumpToWithAutoScroll(0);
     }
     setState(() {
       _isAutoScrolling = true;
+      _isUserDragging = false;
       _lastAutoScrollTick = null;
     });
-    unawaited(_autoScrollTicker.start());
+    _ensureAutoScrollTickerRunning();
   }
 
-  void _stopAutoScroll({bool notifyUi = true}) {
-    _autoScrollTicker.stop();
-    _lastAutoScrollTick = null;
+  void _turnOffAutoScroll({bool notifyUi = true}) {
+    _pauseAutoScrollTicker();
+    _isUserDragging = false;
     if (!_isAutoScrolling) {
       return;
     }
@@ -230,9 +232,40 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
     }
   }
 
+  void _pauseAutoScrollTicker() {
+    if (_autoScrollTicker.isActive) {
+      _autoScrollTicker.stop();
+    }
+    _lastAutoScrollTick = null;
+  }
+
+  void _ensureAutoScrollTickerRunning() {
+    if (!_isAutoScrolling || _isUserDragging || !_scrollController.hasClients) {
+      return;
+    }
+    final ScrollPosition position = _scrollController.position;
+    if (position.maxScrollExtent <= 0 ||
+        position.pixels >= position.maxScrollExtent - 0.5) {
+      return;
+    }
+    _lastAutoScrollTick = null;
+    if (!_autoScrollTicker.isActive) {
+      unawaited(_autoScrollTicker.start());
+    }
+  }
+
+  void _jumpToWithAutoScroll(double offset) {
+    _isApplyingAutoScrollJump = true;
+    try {
+      _scrollController.jumpTo(offset);
+    } finally {
+      _isApplyingAutoScrollJump = false;
+    }
+  }
+
   void _handleAutoScrollTick(Duration elapsed) {
-    if (!_isAutoScrolling || !_scrollController.hasClients) {
-      _stopAutoScroll();
+    if (!_isAutoScrolling || _isUserDragging || !_scrollController.hasClients) {
+      _pauseAutoScrollTicker();
       return;
     }
     final Duration? previous = _lastAutoScrollTick;
@@ -247,17 +280,17 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
     }
     final ScrollPosition position = _scrollController.position;
     if (position.maxScrollExtent <= 0) {
-      _stopAutoScroll();
+      _turnOffAutoScroll();
       return;
     }
     final double deltaPx = _preferences.speedPreset.pixelsPerSecond * dtSeconds;
     final double nextOffset = position.pixels + deltaPx;
-    if (nextOffset >= position.maxScrollExtent) {
-      _scrollController.jumpTo(position.maxScrollExtent);
-      _stopAutoScroll();
+    if (nextOffset >= position.maxScrollExtent - 0.5) {
+      _jumpToWithAutoScroll(position.maxScrollExtent);
+      _pauseAutoScrollTicker();
       return;
     }
-    _scrollController.jumpTo(nextOffset);
+    _jumpToWithAutoScroll(nextOffset);
   }
 
   String _resolveEffectiveHymnId() {
@@ -394,14 +427,14 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
   }
 
   void _stepToCue(int nextIndex) {
-    _stopAutoScroll(notifyUi: false);
+    _turnOffAutoScroll(notifyUi: false);
     unawaited(_audioPlayerService.stop());
     setState(() {
       _currentEntryIndex = nextIndex;
       _transposeSemitones = 0;
     });
     if (_scrollController.hasClients) {
-      _scrollController.jumpTo(0);
+      _jumpToWithAutoScroll(0);
     }
     _trackedHymnSignature = _signatureFor(
       widget.controller.findById(_resolveEffectiveHymnId()),
@@ -524,13 +557,21 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
               children: <Widget>[
                 NotificationListener<ScrollNotification>(
                   onNotification: (ScrollNotification notification) {
-                    if (_isAutoScrolling) {
-                      if (notification is ScrollStartNotification &&
-                          notification.dragDetails != null) {
-                        _stopAutoScroll();
-                      } else if (notification is UserScrollNotification &&
-                          notification.direction != ScrollDirection.idle) {
-                        _stopAutoScroll();
+                    if (_isApplyingAutoScrollJump) {
+                      return false;
+                    }
+                    if (notification is ScrollStartNotification &&
+                        notification.dragDetails != null) {
+                      _isUserDragging = true;
+                      _pauseAutoScrollTicker();
+                    } else if (notification is ScrollEndNotification) {
+                      _isUserDragging = false;
+                      _lastAutoScrollTick = null;
+                      if (_isAutoScrolling &&
+                          _scrollController.hasClients &&
+                          _scrollController.offset <
+                              _scrollController.position.maxScrollExtent - 0.5) {
+                        _ensureAutoScrollTickerRunning();
                       }
                     }
                     return false;
