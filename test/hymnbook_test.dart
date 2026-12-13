@@ -55,22 +55,33 @@ void main() {
     expect(find.text('Be Thou My Vision'), findsOneWidget);
   });
 
-  testWidgets('Category filter chips filter the hymn catalog', (
+  testWidgets('Unified Filter button filters by Proper and clears cleanly', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const CueSheetApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(FilterChip, 'Communion'));
+    expect(find.widgetWithText(OutlinedButton, 'Filter'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('hymnbook_filter_button')));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('hymnbook_filter_sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('filter_proper_Communion')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter_sheet_apply_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Filter (1)'), findsOneWidget);
+    expect(find.byKey(const Key('active_proper_filter_chip')), findsOneWidget);
     expect(find.text('Bless the Lord, My Soul'), findsOneWidget);
     expect(find.text('One Bread, One Body'), findsOneWidget);
     expect(find.text('Holy, Holy, Holy'), findsNothing);
 
-    await tester.tap(find.widgetWithText(FilterChip, 'All'));
+    await tester.tap(find.byKey(const Key('active_filters_clear_button')));
     await tester.pumpAndSettle();
 
+    expect(find.text('Filter'), findsOneWidget);
     expect(find.text('Holy, Holy, Holy'), findsOneWidget);
   });
 
@@ -2428,7 +2439,7 @@ For yellow and red ones
   );
 
   test(
-    'Hymn.occasions supports backward-compatible JSON, deduplication, and search matching',
+    'Hymn.fromJson strips deprecated occasions, normalizes valid ones, and falls back legacy categories safely',
     () {
       final Map<String, Object?> legacyJson = <String, Object?>{
         'id': 'legacy-1',
@@ -2439,6 +2450,16 @@ For yellow and red ones
         'beats': '045',
         'counts': '4/4',
         'category': 'general',
+        'occasions': <String>[
+          'Christmas',
+          'Lent',
+          'Good Friday',
+          'Novena',
+          'Maundy Thursday',
+          'Holy Saturday',
+          'lent',
+          'Advent & Christmas',
+        ],
         'verses': <Map<String, Object?>>[
           <String, Object?>{
             'label': 'Verse 1',
@@ -2449,109 +2470,145 @@ For yellow and red ones
       };
 
       final Hymn legacyHymn = Hymn.fromJson(legacyJson);
-      expect(legacyHymn.occasions, isEmpty);
-
-      final Hymn tagged = legacyHymn.copyWith(
-        occasions: const <String>[
-          ' Lent ',
-          'Good Friday',
-          'Lent',
-          '',
-          'Christmas',
-        ],
+      expect(legacyHymn.category, HymnCategory.entrance);
+      expect(
+        legacyHymn.occasions,
+        const <String>['Lent', 'Advent & Christmas'],
       );
-      expect(tagged.occasions, const <String>[
-        'Lent',
-        'Good Friday',
-        'Christmas',
-      ]);
+      expect(legacyHymn.matchesQuery('advent'), isTrue);
+      expect(legacyHymn.matchesQuery('christmas'), isTrue);
+      expect(legacyHymn.matchesQuery('Good Friday'), isFalse);
 
-      final Hymn roundTripped = Hymn.fromJson(tagged.toJson());
-      expect(roundTripped.occasions, const <String>[
-        'Lent',
-        'Good Friday',
-        'Christmas',
-      ]);
-      expect(roundTripped.matchesQuery('christmas'), isTrue);
-      expect(roundTripped.matchesQuery('Good Friday'), isTrue);
-      expect(roundTripped.matchesQuery('Wedding'), isFalse);
+      final Hymn missingOccasions = Hymn.fromJson(
+        <String, Object?>{...legacyJson}..remove('occasions'),
+      );
+      expect(missingOccasions.occasions, isEmpty);
+
+      final Hymn roundTripped = Hymn.fromJson(legacyHymn.toJson());
+      expect(
+        roundTripped.occasions,
+        const <String>['Lent', 'Advent & Christmas'],
+      );
+      expect(kHymnOccasions, hasLength(9));
+      expect(HymnCategory.values, hasLength(9));
     },
   );
 
-  testWidgets('Event filter chips filter HymnbookScreen and Clear Filters resets', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(const CueSheetApp());
-    await tester.pumpAndSettle();
+  testWidgets(
+    'Unified Filter sheet supports Propers only, Occasions only, common intersection, and Clear/Reset',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpAndSettle();
 
-    // Seed data tags Bless the Lord, My Soul + Amazing Grace with Lent.
-    await tester.tap(find.byKey(const Key('event_filter_Lent')));
-    await tester.pumpAndSettle();
+      // 1. Open Filter sheet -> verify both sections (Propers & Occasions).
+      await tester.tap(find.byKey(const Key('hymnbook_filter_button')));
+      await tester.pumpAndSettle();
 
-    expect(find.text('Bless the Lord, My Soul'), findsOneWidget);
-    expect(find.text('Amazing Grace'), findsOneWidget);
-    expect(find.text('Be Thou My Vision'), findsNothing);
+      expect(find.byKey(const Key('hymnbook_filter_sheet')), findsOneWidget);
+      expect(find.text('Filter Hymns'), findsOneWidget);
+      expect(find.text('Propers'), findsOneWidget);
+      expect(find.text('Occasions'), findsOneWidget);
 
-    // Tapping the active event chip again clears back to All Events.
-    await tester.tap(find.byKey(const Key('event_filter_Lent')));
-    await tester.pumpAndSettle();
-    expect(find.text('Be Thou My Vision'), findsOneWidget);
+      // Select Proper = Communion -> live button shows 2 Hymns.
+      final Finder communionProper = find.byKey(
+        const Key('filter_proper_Communion'),
+      );
+      await tester.ensureVisible(communionProper);
+      await tester.tap(communionProper);
+      await tester.pumpAndSettle();
+      expect(find.text('Show 2 Hymns'), findsOneWidget);
 
-    // Selecting an event with no tagged hymns shows the empty state + Clear Filters.
-    await tester.tap(find.byKey(const Key('event_filter_Christmas')));
-    await tester.pumpAndSettle();
-    expect(find.text('No matching hymns'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('filter_sheet_apply_button')));
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('empty_clear_filters_button')));
-    await tester.pumpAndSettle();
-    expect(find.text('Holy, Holy, Holy'), findsOneWidget);
-    expect(find.text('Be Thou My Vision'), findsOneWidget);
+      expect(find.text('Filter (1)'), findsOneWidget);
+      expect(find.text('Bless the Lord, My Soul'), findsOneWidget);
+      expect(find.text('One Bread, One Body'), findsOneWidget);
+      expect(find.text('Amazing Grace'), findsNothing);
 
-    // Selecting an event then tapping All Events clears it cleanly.
-    await tester.dragUntilVisible(
-      find.byKey(const Key('event_filter_Adoration')),
-      find
-          .descendant(
-            of: find.byWidgetPredicate(
-              (Widget widget) =>
-                  widget is ListView && widget.scrollDirection == Axis.horizontal,
-            ),
-            matching: find.byType(Scrollable),
-          )
-          .last,
-      const Offset(-200, 0),
-    );
-    await tester.ensureVisible(
-      find.byKey(const Key('event_filter_Adoration')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('event_filter_Adoration')));
-    await tester.pumpAndSettle();
-    expect(find.text('One Bread, One Body'), findsOneWidget);
-    expect(find.text('Be Thou My Vision'), findsNothing);
+      // 2. Open Filter sheet -> Reset Proper, select Occasion = Lent only.
+      await tester.tap(find.byKey(const Key('hymnbook_filter_button')));
+      await tester.pumpAndSettle();
 
-    await tester.dragUntilVisible(
-      find.byKey(const Key('event_filter_all')),
-      find
-          .descendant(
-            of: find.byWidgetPredicate(
-              (Widget widget) =>
-                  widget is ListView && widget.scrollDirection == Axis.horizontal,
-            ),
-            matching: find.byType(Scrollable),
-          )
-          .last,
-      const Offset(200, 0),
-    );
-    await tester.ensureVisible(find.byKey(const Key('event_filter_all')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('event_filter_all')));
-    await tester.pumpAndSettle();
-    expect(find.text('Be Thou My Vision'), findsOneWidget);
-  });
+      await tester.tap(find.byKey(const Key('filter_sheet_reset_button')));
+      await tester.pumpAndSettle();
+
+      final Finder lentOccasion = find.byKey(const Key('filter_occasion_Lent'));
+      await tester.ensureVisible(lentOccasion);
+      await tester.tap(lentOccasion);
+      await tester.pumpAndSettle();
+      expect(find.text('Show 2 Hymns'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('filter_sheet_apply_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Filter (1)'), findsOneWidget);
+      expect(find.byKey(const Key('active_occasion_filter_chip')), findsOneWidget);
+      expect(find.text('Bless the Lord, My Soul'), findsOneWidget);
+      expect(find.text('Amazing Grace'), findsOneWidget);
+      expect(find.text('One Bread, One Body'), findsNothing);
+
+      // 3. Add Proper = Communion alongside Occasion = Lent -> ONLY common hymn!
+      await tester.tap(find.byKey(const Key('hymnbook_filter_button')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(communionProper);
+      await tester.tap(communionProper);
+      await tester.pumpAndSettle();
+      expect(find.text('Show 1 Hymn'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('filter_sheet_apply_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Filter (2)'), findsOneWidget);
+      expect(find.byKey(const Key('active_proper_filter_chip')), findsOneWidget);
+      expect(find.byKey(const Key('active_occasion_filter_chip')), findsOneWidget);
+      expect(find.text('Bless the Lord, My Soul'), findsOneWidget);
+      expect(find.text('One Bread, One Body'), findsNothing);
+      expect(find.text('Amazing Grace'), findsNothing);
+
+      // 4. Empty intersection -> empty state + Clear Filters restores list.
+      await tester.tap(find.byKey(const Key('hymnbook_filter_button')));
+      await tester.pumpAndSettle();
+
+      final Finder entranceProper = find.byKey(
+        const Key('filter_proper_Entrance'),
+      );
+      await tester.ensureVisible(entranceProper);
+      await tester.tap(entranceProper);
+      await tester.pumpAndSettle();
+      expect(find.text('Show 0 Hymns'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('filter_sheet_apply_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('No matching hymns'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('empty_clear_filters_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Filter'), findsOneWidget);
+      expect(find.text('Holy, Holy, Holy'), findsOneWidget);
+
+      // 5. Filter sheet Clear Filters button clears active filters immediately.
+      await tester.tap(find.byKey(const Key('hymnbook_filter_button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(communionProper);
+      await tester.tap(communionProper);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('filter_sheet_apply_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Filter (1)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('hymnbook_filter_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('filter_sheet_clear_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Filter'), findsOneWidget);
+      expect(find.text('Holy, Holy, Holy'), findsOneWidget);
+    },
+  );
 
   test(
-    'Updating hymn occasions persists cleanly across LocalJsonHymnRepository reload',
+    'Updating hymn Proper and Occasions persists cleanly across LocalJsonHymnRepository reload',
     () async {
       final Directory tempDir = await Directory.systemTemp.createTemp(
         'cuesheet_occasions_persist_',
@@ -2571,7 +2628,10 @@ For yellow and red ones
 
       final Hymn original = controller.findById('hymn-104')!;
       controller.updateHymn(
-        original.copyWith(occasions: const <String>['Lent', 'Good Friday']),
+        original.copyWith(
+          category: HymnCategory.glory,
+          occasions: const <String>['Lent', 'Easter'],
+        ),
       );
       await controller.flush();
 
@@ -2581,15 +2641,14 @@ For yellow and red ones
         ),
       );
       await reloaded.load();
-      expect(
-        reloaded.findById('hymn-104')?.occasions,
-        const <String>['Lent', 'Good Friday'],
-      );
+      final Hymn persisted = reloaded.findById('hymn-104')!;
+      expect(persisted.category, HymnCategory.glory);
+      expect(persisted.occasions, const <String>['Lent', 'Easter']);
     },
   );
 
   testWidgets(
-    'Long-press quick classify requires Admin mode and updates occasions live',
+    'Long-press quick classify requires Admin mode and updates Proper and Occasions live',
     (WidgetTester tester) async {
       final HymnbookController controller = HymnbookController(
         repository: InMemoryHymnRepository(),
@@ -2635,22 +2694,25 @@ For yellow and red ones
       });
       await tester.pumpAndSettle();
 
-      // 2. Admin mode (Admin ON): long-press opens sheet and saves multi-select tags.
+      // 2. Admin mode (Admin ON): long-press opens sheet and updates Proper + Occasions.
       await tester.longPress(find.text('Be Thou My Vision'));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('occasion_picker_sheet')), findsOneWidget);
+
+      final Finder massProper = find.byKey(const Key('classify_proper_Mass'));
+      await tester.ensureVisible(massProper);
+      await tester.tap(massProper);
+      await tester.pumpAndSettle();
 
       final Finder lentChip = find.byKey(const Key('occasion_chip_Lent'));
       await tester.ensureVisible(lentChip);
       await tester.tap(lentChip);
       await tester.pumpAndSettle();
 
-      final Finder goodFridayChip = find.byKey(
-        const Key('occasion_chip_Good Friday'),
-      );
-      await tester.ensureVisible(goodFridayChip);
-      await tester.tap(goodFridayChip);
+      final Finder easterChip = find.byKey(const Key('occasion_chip_Easter'));
+      await tester.ensureVisible(easterChip);
+      await tester.tap(easterChip);
       await tester.pumpAndSettle();
 
       final Finder saveSheetButton = find.byKey(
@@ -2660,41 +2722,25 @@ For yellow and red ones
       await tester.tap(saveSheetButton);
       await tester.pumpAndSettle();
 
-      expect(
-        controller.findById('hymn-104')?.occasions,
-        const <String>['Lent', 'Good Friday'],
-      );
+      final Hymn updated = controller.findById('hymn-104')!;
+      expect(updated.category, HymnCategory.mass);
+      expect(updated.occasions, const <String>['Lent', 'Easter']);
 
-      // Verify the hymn now appears under both Event filter chips.
-      await tester.tap(find.byKey(const Key('event_filter_Lent')));
+      // Verify the updated hymn is returned when filtering by Mass + Easter.
+      await tester.tap(find.byKey(const Key('hymnbook_filter_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Be Thou My Vision'), findsOneWidget);
 
-      await tester.dragUntilVisible(
-        find.byKey(const Key('event_filter_Good Friday')),
-        find
-            .descendant(
-              of: find.byWidgetPredicate(
-                (Widget widget) =>
-                    widget is ListView &&
-                    widget.scrollDirection == Axis.horizontal,
-              ),
-              matching: find.byType(Scrollable),
-            )
-            .last,
-        const Offset(-200, 0),
-      );
-      await tester.ensureVisible(
-        find.byKey(const Key('event_filter_Good Friday')),
-      );
+      await tester.tap(find.byKey(const Key('filter_proper_Mass')));
+      await tester.tap(find.byKey(const Key('filter_occasion_Easter')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('event_filter_Good Friday')));
+      await tester.tap(find.byKey(const Key('filter_sheet_apply_button')));
       await tester.pumpAndSettle();
+
       expect(find.text('Be Thou My Vision'), findsOneWidget);
     },
   );
 
-  testWidgets('HymnEditorScreen assigns Event / Occasion tags and saves them', (
+  testWidgets('HymnEditorScreen uses Proper label and saves new Occasion tags', (
     WidgetTester tester,
   ) async {
     final HymnbookController controller = HymnbookController();
@@ -2706,6 +2752,8 @@ For yellow and red ones
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('Proper'), findsOneWidget);
+
     await tester.enterText(
       find.byKey(const Key('editor_title_field')),
       'O Come, All Ye Faithful',
@@ -2715,11 +2763,11 @@ For yellow and red ones
       'Verse 1:\nO come, all ye faithful, joyful and triumphant',
     );
 
-    final Finder christmasChip = find.byKey(
-      const Key('editor_occasion_Christmas'),
+    final Finder adventChip = find.byKey(
+      const Key('editor_occasion_Advent & Christmas'),
     );
-    await tester.ensureVisible(christmasChip);
-    await tester.tap(christmasChip);
+    await tester.ensureVisible(adventChip);
+    await tester.tap(adventChip);
     await tester.pumpAndSettle();
 
     final Finder saveButton = find.byKey(const Key('save_hymn_button'));
@@ -2730,7 +2778,7 @@ For yellow and red ones
     final Hymn saved = controller.hymns.firstWhere(
       (Hymn h) => h.title == 'O Come, All Ye Faithful',
     );
-    expect(saved.occasions, const <String>['Christmas']);
+    expect(saved.occasions, const <String>['Advent & Christmas']);
   });
 }
 

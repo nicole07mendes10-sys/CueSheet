@@ -85,7 +85,7 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
     tempoBpm: 76,
     beats: '112',
     counts: '3/4',
-    category: HymnCategory.general,
+    category: HymnCategory.proclamation,
     audioTracks: const <HymnAudioTrack>[
       HymnAudioTrack(
         id: 'track-104-full',
@@ -230,7 +230,7 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
     beats: '045',
     counts: '4/4',
     category: HymnCategory.communion,
-    occasions: const <String>['Maundy Thursday', 'Adoration'],
+    occasions: const <String>['Adoration', 'Meditation & Post Communion'],
     verses: const <HymnVerse>[
       HymnVerse(
         label: 'Chorus',
@@ -293,7 +293,7 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
     tempoBpm: 68,
     beats: '112',
     counts: '3 Count',
-    category: HymnCategory.general,
+    category: HymnCategory.response,
     occasions: const <String>['Lent', 'Funeral'],
     verses: const <HymnVerse>[
       HymnVerse(
@@ -326,7 +326,8 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
     tempoBpm: 72,
     beats: '052',
     counts: '3 Count',
-    category: HymnCategory.general,
+    category: HymnCategory.glory,
+    occasions: const <String>['Praise & Worship'],
     verses: const <HymnVerse>[
       HymnVerse(
         label: 'Verse 1',

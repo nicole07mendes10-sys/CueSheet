@@ -96,34 +96,68 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
       return;
     }
 
-    final List<String>? updatedOccasions =
-        await showModalBottomSheet<List<String>>(
+    final _HymnClassificationResult? result =
+        await showModalBottomSheet<_HymnClassificationResult>(
           context: context,
           isScrollControlled: true,
           useSafeArea: true,
           builder: (BuildContext sheetContext) => _OccasionClassifierSheet(
             hymnTitle: hymn.title,
+            initialProper: hymn.category,
             initialOccasions: hymn.occasions,
           ),
         );
 
-    if (updatedOccasions == null || !mounted) {
+    if (result == null || !mounted) {
       return;
     }
 
-    widget.controller.updateHymn(hymn.copyWith(occasions: updatedOccasions));
+    widget.controller.updateHymn(
+      hymn.copyWith(
+        category: result.proper,
+        occasions: result.occasions,
+      ),
+    );
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
         SnackBar(
           behavior: SnackBarBehavior.floating,
           content: Text(
-            updatedOccasions.isEmpty
-                ? 'Cleared event tags for "${hymn.title}".'
-                : 'Updated events for "${hymn.title}": ${updatedOccasions.join(', ')}',
+            result.occasions.isEmpty
+                ? 'Classified "${hymn.title}" as ${result.proper.label}.'
+                : 'Updated "${hymn.title}": ${result.proper.label} · ${result.occasions.join(', ')}',
           ),
         ),
       );
+  }
+
+  int get _activeFilterCount =>
+      (_selectedCategory != null ? 1 : 0) + (_selectedOccasion != null ? 1 : 0);
+
+  Future<void> _openFilterSheet() async {
+    _dismissKeyboard();
+    final _HymnFilterSelection? selection =
+        await showModalBottomSheet<_HymnFilterSelection>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (BuildContext sheetContext) => _HymnbookFilterSheet(
+            allHymns: widget.controller.hymns,
+            searchQuery: _searchQuery,
+            initialProper: _selectedCategory,
+            initialOccasion: _selectedOccasion,
+          ),
+        );
+
+    if (selection == null || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _selectedCategory = selection.proper;
+      _selectedOccasion = selection.occasion;
+    });
   }
 
   void _openHymn(Hymn hymn) {
@@ -168,166 +202,165 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
             children: <Widget>[
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: TextField(
-                  key: const Key('hymnbook_search_field'),
-                  controller: _searchController,
-                  style: textTheme.bodyMedium,
-                  onChanged: (String value) {
-                    setState(() {
-                      _searchQuery = value;
-                    });
-                  },
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (String _) => _dismissKeyboard(),
-                  onTapOutside: (PointerDownEvent _) => _dismissKeyboard(),
-                decoration: InputDecoration(
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
-                  ),
-                  hintText: 'Search hymn/page no., title, or lyrics...',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  prefixIconConstraints: const BoxConstraints(
-                    minWidth: 40,
-                    minHeight: 36,
-                  ),
-                  suffixIcon: _searchQuery.isEmpty
-                      ? null
-                      : IconButton(
-                          key: const Key('hymnbook_search_clear'),
-                          tooltip: 'Clear search',
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() {
-                              _searchQuery = '';
-                            });
-                          },
-                          icon: const Icon(Icons.close, size: 18),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: TextField(
+                        key: const Key('hymnbook_search_field'),
+                        controller: _searchController,
+                        style: textTheme.bodyMedium,
+                        onChanged: (String value) {
+                          setState(() {
+                            _searchQuery = value;
+                          });
+                        },
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (String _) => _dismissKeyboard(),
+                        onTapOutside: (PointerDownEvent _) => _dismissKeyboard(),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          hintText: 'Search hymn/page no., title, or lyrics...',
+                          prefixIcon: const Icon(Icons.search, size: 20),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 40,
+                            minHeight: 36,
+                          ),
+                          suffixIcon: _searchQuery.isEmpty
+                              ? null
+                              : IconButton(
+                                  key: const Key('hymnbook_search_clear'),
+                                  tooltip: 'Clear search',
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() {
+                                      _searchQuery = '';
+                                    });
+                                  },
+                                  icon: const Icon(Icons.close, size: 18),
+                                ),
                         ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterActionButton(
+                      activeCount: _activeFilterCount,
+                      onPressed: _openFilterSheet,
+                    ),
+                  ],
                 ),
               ),
-            ),
-            SizedBox(
-              height: 36,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: <Widget>[
-                  _CategoryFilterPill(
-                    label: 'All',
-                    selected: _selectedCategory == null,
-                    onSelected: () {
-                      setState(() {
-                        _selectedCategory = null;
-                      });
-                    },
-                  ),
-                  ...HymnCategory.values.map(
-                    (HymnCategory category) => Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: _CategoryFilterPill(
-                        label: category.label,
-                        selected: _selectedCategory == category,
-                        onSelected: () {
-                          setState(() {
-                            _selectedCategory = _selectedCategory == category
-                                ? null
-                                : category;
-                          });
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: 34,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: <Widget>[
-                  _CategoryFilterPill(
-                    key: const Key('event_filter_all'),
-                    label: 'All Events',
-                    selected: _selectedOccasion == null,
-                    isSecondaryAccent: true,
-                    onSelected: () {
-                      setState(() {
-                        _selectedOccasion = null;
-                      });
-                    },
-                  ),
-                  ...kHymnOccasions.map(
-                    (String occasion) => Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: _CategoryFilterPill(
-                        key: Key('event_filter_$occasion'),
-                        label: occasion,
-                        selected: _selectedOccasion == occasion,
-                        isSecondaryAccent: true,
-                        onSelected: () {
-                          setState(() {
-                            _selectedOccasion = _selectedOccasion == occasion
-                                ? null
-                                : occasion;
-                          });
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: <Widget>[
-                  Row(
+              if (_activeFilterCount > 0) ...<Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                  child: Row(
                     children: <Widget>[
-                      Text(
-                        '${results.length} ${results.length == 1 ? 'hymn' : 'hymns'}',
-                        style: textTheme.labelMedium,
-                      ),
-                      if (_selectedCategory != null ||
-                          _selectedOccasion != null ||
-                          _searchQuery.trim().isNotEmpty) ...<Widget>[
-                        const SizedBox(width: 8),
-                        TextButton(
-                          onPressed: _clearFilters,
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            minimumSize: const Size(0, 32),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: const Text('Clear'),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: <Widget>[
+                            if (_selectedCategory != null)
+                              InputChip(
+                                key: const Key('active_proper_filter_chip'),
+                                label: Text(
+                                  'Proper: ${_selectedCategory!.label}',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                onDeleted: () {
+                                  setState(() {
+                                    _selectedCategory = null;
+                                  });
+                                },
+                              ),
+                            if (_selectedOccasion != null)
+                              InputChip(
+                                key: const Key('active_occasion_filter_chip'),
+                                label: Text('Occasion: $_selectedOccasion'),
+                                visualDensity: VisualDensity.compact,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                onDeleted: () {
+                                  setState(() {
+                                    _selectedOccasion = null;
+                                  });
+                                },
+                              ),
+                          ],
                         ),
-                      ],
+                      ),
+                      TextButton(
+                        key: const Key('active_filters_clear_button'),
+                        onPressed: () {
+                          setState(() {
+                            _selectedCategory = null;
+                            _selectedOccasion = null;
+                          });
+                        },
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 32),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('Clear'),
+                      ),
                     ],
                   ),
-                  if (widget.isAdminMode)
-                    ElevatedButton.icon(
-                      key: const Key('add_hymn_button'),
-                      onPressed: _openNewHymnEditor,
-                      style: ElevatedButton.styleFrom(
-                        minimumSize: const Size(0, 34),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
+                ),
+              ],
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Text(
+                          '${results.length} ${results.length == 1 ? 'hymn' : 'hymns'}',
+                          style: textTheme.labelMedium,
                         ),
-                        textStyle: textTheme.labelMedium,
-                      ),
-                      icon: const Icon(Icons.add, size: 16),
-                      label: const Text('Add Hymn'),
+                        if (_searchQuery.trim().isNotEmpty &&
+                            _activeFilterCount == 0) ...<Widget>[
+                          const SizedBox(width: 8),
+                          TextButton(
+                            onPressed: _clearFilters,
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              minimumSize: const Size(0, 32),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text('Clear'),
+                          ),
+                        ],
+                      ],
                     ),
-                ],
+                    if (widget.isAdminMode)
+                      ElevatedButton.icon(
+                        key: const Key('add_hymn_button'),
+                        onPressed: _openNewHymnEditor,
+                        style: ElevatedButton.styleFrom(
+                          minimumSize: const Size(0, 34),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          textStyle: textTheme.labelMedium,
+                        ),
+                        icon: const Icon(Icons.add, size: 16),
+                        label: const Text('Add Hymn'),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 6),
+              const SizedBox(height: 6),
             Expanded(
               child: results.isEmpty
                   ? _EmptyHymnbookState(
@@ -360,50 +393,218 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
   }
 }
 
-class _CategoryFilterPill extends StatelessWidget {
-  const _CategoryFilterPill({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onSelected,
-    this.isSecondaryAccent = false,
+@immutable
+final class _HymnFilterSelection {
+  const _HymnFilterSelection({required this.proper, required this.occasion});
+
+  final HymnCategory? proper;
+  final String? occasion;
+}
+
+class _FilterActionButton extends StatelessWidget {
+  const _FilterActionButton({
+    required this.activeCount,
+    required this.onPressed,
   });
 
-  final String label;
-  final bool selected;
-  final VoidCallback onSelected;
-  final bool isSecondaryAccent;
+  final int activeCount;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colorScheme = theme.colorScheme;
-    final Color selectedBg = isSecondaryAccent
-        ? colorScheme.secondaryContainer
-        : colorScheme.primaryContainer;
-    final Color selectedBorder = isSecondaryAccent
-        ? colorScheme.secondary
-        : colorScheme.primary;
-    final Color selectedText = isSecondaryAccent
-        ? colorScheme.onSecondaryContainer
-        : colorScheme.onPrimaryContainer;
+    final bool isActive = activeCount > 0;
 
-    return FilterChip(
-      label: Text(label),
-      selected: selected,
-      showCheckmark: false,
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
-      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-      onSelected: (bool _) => onSelected(),
-      backgroundColor: colorScheme.surfaceContainer,
-      selectedColor: selectedBg,
-      side: BorderSide(
-        color: selected ? selectedBorder : colorScheme.outlineVariant,
+    return OutlinedButton.icon(
+      key: const Key('hymnbook_filter_button'),
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        backgroundColor: isActive
+            ? colorScheme.primaryContainer
+            : colorScheme.surfaceContainer,
+        foregroundColor: isActive
+            ? colorScheme.onPrimaryContainer
+            : colorScheme.onSurface,
+        side: BorderSide(
+          color: isActive ? colorScheme.primary : colorScheme.outlineVariant,
+        ),
+        textStyle: theme.textTheme.labelMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
       ),
-      labelStyle: theme.textTheme.labelMedium?.copyWith(
-        color: selected ? selectedText : colorScheme.onSurfaceVariant,
+      icon: const Icon(Icons.tune, size: 18),
+      label: Text(isActive ? 'Filter ($activeCount)' : 'Filter'),
+    );
+  }
+}
+
+class _HymnbookFilterSheet extends StatefulWidget {
+  const _HymnbookFilterSheet({
+    required this.allHymns,
+    required this.searchQuery,
+    required this.initialProper,
+    required this.initialOccasion,
+  });
+
+  final List<Hymn> allHymns;
+  final String searchQuery;
+  final HymnCategory? initialProper;
+  final String? initialOccasion;
+
+  @override
+  State<_HymnbookFilterSheet> createState() => _HymnbookFilterSheetState();
+}
+
+class _HymnbookFilterSheetState extends State<_HymnbookFilterSheet> {
+  late HymnCategory? _selectedProper = widget.initialProper;
+  late String? _selectedOccasion = widget.initialOccasion;
+
+  int get _matchingCount {
+    return widget.allHymns.where((Hymn hymn) {
+      final bool matchesProper =
+          _selectedProper == null || hymn.category == _selectedProper;
+      final bool matchesOccasion =
+          _selectedOccasion == null ||
+          hymn.occasions.any(
+            (String tag) =>
+                tag.toLowerCase() == _selectedOccasion!.toLowerCase(),
+          );
+      return matchesProper &&
+          matchesOccasion &&
+          hymn.matchesQuery(widget.searchQuery);
+    }).length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final TextTheme textTheme = theme.textTheme;
+    final int matchCount = _matchingCount;
+
+    return SingleChildScrollView(
+      key: const Key('hymnbook_filter_sheet'),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              Text('Filter Hymns', style: textTheme.titleLarge),
+              TextButton(
+                key: const Key('filter_sheet_reset_button'),
+                onPressed: (_selectedProper == null && _selectedOccasion == null)
+                    ? null
+                    : () {
+                        setState(() {
+                          _selectedProper = null;
+                          _selectedOccasion = null;
+                        });
+                      },
+                child: const Text('Reset'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Propers',
+            style: textTheme.titleSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: HymnCategory.values
+                .map(
+                  (HymnCategory proper) => ChoiceChip(
+                    key: Key('filter_proper_${proper.label}'),
+                    label: Text(proper.label),
+                    selected: _selectedProper == proper,
+                    onSelected: (bool _) {
+                      setState(() {
+                        _selectedProper =
+                            _selectedProper == proper ? null : proper;
+                      });
+                    },
+                  ),
+                )
+                .toList(growable: false),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Occasions',
+            style: textTheme.titleSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: kHymnOccasions
+                .map(
+                  (String occasion) => ChoiceChip(
+                    key: Key('filter_occasion_$occasion'),
+                    label: Text(occasion),
+                    selected: _selectedOccasion == occasion,
+                    onSelected: (bool _) {
+                      setState(() {
+                        _selectedOccasion =
+                            _selectedOccasion == occasion ? null : occasion;
+                      });
+                    },
+                  ),
+                )
+                .toList(growable: false),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: OutlinedButton(
+                  key: const Key('filter_sheet_clear_button'),
+                  onPressed: () {
+                    Navigator.of(context).pop(
+                      const _HymnFilterSelection(proper: null, occasion: null),
+                    );
+                  },
+                  child: const Text('Clear Filters'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ElevatedButton(
+                  key: const Key('filter_sheet_apply_button'),
+                  onPressed: () {
+                    Navigator.of(context).pop(
+                      _HymnFilterSelection(
+                        proper: _selectedProper,
+                        occasion: _selectedOccasion,
+                      ),
+                    );
+                  },
+                  child: Text(
+                    'Show $matchCount ${matchCount == 1 ? 'Hymn' : 'Hymns'}',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -540,13 +741,26 @@ class _HymnIndexRow extends StatelessWidget {
   }
 }
 
+@immutable
+final class _HymnClassificationResult {
+  const _HymnClassificationResult({
+    required this.proper,
+    required this.occasions,
+  });
+
+  final HymnCategory proper;
+  final List<String> occasions;
+}
+
 class _OccasionClassifierSheet extends StatefulWidget {
   const _OccasionClassifierSheet({
     required this.hymnTitle,
+    required this.initialProper,
     required this.initialOccasions,
   });
 
   final String hymnTitle;
+  final HymnCategory initialProper;
   final List<String> initialOccasions;
 
   @override
@@ -555,14 +769,17 @@ class _OccasionClassifierSheet extends StatefulWidget {
 }
 
 class _OccasionClassifierSheetState extends State<_OccasionClassifierSheet> {
-  late final Set<String> _selected = Set<String>.of(widget.initialOccasions);
+  late HymnCategory _selectedProper = widget.initialProper;
+  late final Set<String> _selectedOccasions = Set<String>.of(
+    widget.initialOccasions,
+  );
 
   void _toggleOccasion(String occasion) {
     setState(() {
-      if (_selected.contains(occasion)) {
-        _selected.remove(occasion);
+      if (_selectedOccasions.contains(occasion)) {
+        _selectedOccasions.remove(occasion);
       } else {
-        _selected.add(occasion);
+        _selectedOccasions.add(occasion);
       }
     });
   }
@@ -593,12 +810,47 @@ class _OccasionClassifierSheetState extends State<_OccasionClassifierSheet> {
           ),
           const SizedBox(height: 2),
           Text(
-            'Classify Event / Occasion',
+            'Classify Proper & Occasions',
             style: textTheme.bodySmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: 14),
+          Text(
+            'Proper',
+            style: textTheme.titleSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: HymnCategory.values
+                .map(
+                  (HymnCategory proper) => ChoiceChip(
+                    key: Key('classify_proper_${proper.label}'),
+                    label: Text(proper.label),
+                    selected: _selectedProper == proper,
+                    onSelected: (bool _) {
+                      setState(() {
+                        _selectedProper = proper;
+                      });
+                    },
+                  ),
+                )
+                .toList(growable: false),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Occasions',
+            style: textTheme.titleSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -607,7 +859,7 @@ class _OccasionClassifierSheetState extends State<_OccasionClassifierSheet> {
                   (String occasion) => FilterChip(
                     key: Key('occasion_chip_$occasion'),
                     label: Text(occasion),
-                    selected: _selected.contains(occasion),
+                    selected: _selectedOccasions.contains(occasion),
                     onSelected: (bool _) => _toggleOccasion(occasion),
                   ),
                 )
@@ -621,10 +873,10 @@ class _OccasionClassifierSheetState extends State<_OccasionClassifierSheet> {
                   key: const Key('clear_occasions_button'),
                   onPressed: () {
                     setState(() {
-                      _selected.clear();
+                      _selectedOccasions.clear();
                     });
                   },
-                  child: const Text('Clear'),
+                  child: const Text('Clear Occasions'),
                 ),
               ),
               const SizedBox(width: 12),
@@ -633,9 +885,14 @@ class _OccasionClassifierSheetState extends State<_OccasionClassifierSheet> {
                   key: const Key('save_occasions_button'),
                   onPressed: () {
                     final List<String> ordered = kHymnOccasions
-                        .where(_selected.contains)
+                        .where(_selectedOccasions.contains)
                         .toList(growable: false);
-                    Navigator.of(context).pop(ordered);
+                    Navigator.of(context).pop(
+                      _HymnClassificationResult(
+                        proper: _selectedProper,
+                        occasions: ordered,
+                      ),
+                    );
                   },
                   icon: const Icon(Icons.check, size: 18),
                   label: const Text('Save'),
@@ -681,7 +938,7 @@ class _EmptyHymnbookState extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'Try another hymn number, lyric phrase, or category.',
+              'Try another hymn number, lyric phrase, or filter.',
               style: textTheme.bodyMedium?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),

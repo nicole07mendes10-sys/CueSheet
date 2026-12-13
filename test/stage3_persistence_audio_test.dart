@@ -104,7 +104,7 @@ void main() {
           tempoBpm: 82,
           beats: '4/4',
           counts: '4 counts',
-          category: HymnCategory.general,
+          category: HymnCategory.proclamation,
           verses: const <HymnVerse>[
             HymnVerse(label: 'Verse 1', lines: <String>['[F]Sing a new song']),
           ],

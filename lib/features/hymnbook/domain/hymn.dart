@@ -4,40 +4,45 @@ import '../../../core/constants/json_parsing.dart';
 
 /// Event / occasion classification tags supported across CueSheet's Hymnbook.
 const List<String> kHymnOccasions = <String>[
-  'Christmas',
+  'Adoration',
+  'Advent & Christmas',
   'Lent',
   'Easter',
-  'Wedding',
-  'Mother Mary',
-  'Novena',
-  'Adoration',
   'Funeral',
-  'Good Friday',
-  'Maundy Thursday',
-  'Holy Saturday',
+  'Mother Mary',
+  'Praise & Worship',
+  'Meditation & Post Communion',
+  'Wedding',
 ];
 
-/// Liturgical or service category for organizing hymns.
+/// Liturgical proper classification for organizing hymns.
 enum HymnCategory {
   entrance('Entrance'),
+  mass('Mass'),
+  glory('Glory'),
+  acclamation('Acclamation'),
+  response('Response'),
   offertory('Offertory'),
+  proclamation('Proclamation'),
   communion('Communion'),
-  recessional('Recessional'),
-  general('General');
+  recessional('Recessional');
 
   const HymnCategory(this.label);
 
-  /// Human-readable category label displayed in filters and badges.
+  /// Human-readable proper label displayed in filters, badges, and editors.
   final String label;
 
-  /// Resolves a [HymnCategory] from its serialized [name].
+  /// Resolves a [HymnCategory] from its serialized [name] or label, falling
+  /// back cleanly to [HymnCategory.entrance] for legacy or unknown values.
   static HymnCategory fromName(String name) {
+    final String normalized = name.trim().toLowerCase();
     for (final HymnCategory value in HymnCategory.values) {
-      if (value.name == name) {
+      if (value.name.toLowerCase() == normalized ||
+          value.label.toLowerCase() == normalized) {
         return value;
       }
     }
-    return HymnCategory.general;
+    return HymnCategory.entrance;
   }
 }
 
@@ -298,15 +303,16 @@ final class Hymn {
        audioTracks = List<HymnAudioTrack>.unmodifiable(audioTracks);
 
   static List<String> _sanitizeOccasions(List<String> rawOccasions) {
-    final Set<String> seenLower = <String>{};
+    final Map<String, String> allowedByLower = <String, String>{
+      for (final String occasion in kHymnOccasions)
+        occasion.toLowerCase(): occasion,
+    };
+    final Set<String> seen = <String>{};
     final List<String> cleaned = <String>[];
     for (final String item in rawOccasions) {
-      final String trimmed = item.trim();
-      if (trimmed.isEmpty) {
-        continue;
-      }
-      if (seenLower.add(trimmed.toLowerCase())) {
-        cleaned.add(trimmed);
+      final String? canonical = allowedByLower[item.trim().toLowerCase()];
+      if (canonical != null && seen.add(canonical)) {
+        cleaned.add(canonical);
       }
     }
     return cleaned;

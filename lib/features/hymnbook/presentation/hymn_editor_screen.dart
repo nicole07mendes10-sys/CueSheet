@@ -102,7 +102,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     _versesController = TextEditingController(
       text: hymn == null ? '' : formatHymnVerses(hymn.verses),
     );
-    _selectedCategory = hymn?.category ?? HymnCategory.general;
+    _selectedCategory = hymn?.category ?? HymnCategory.entrance;
     _selectedOccasions = List<String>.of(hymn?.occasions ?? const <String>[]);
     unawaited(_loadCustomCounts());
   }
@@ -721,7 +721,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                             key: const Key('editor_category_field'),
                             initialValue: _selectedCategory,
                             decoration: const InputDecoration(
-                              labelText: 'Category',
+                              labelText: 'Proper',
                             ),
                             items: HymnCategory.values
                                 .map(
@@ -769,7 +769,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                           ),
                           const SizedBox(height: 14),
                           Text(
-                            'Event / Occasion (Opt.)',
+                            'Occasions (Opt.)',
                             style: textTheme.labelMedium?.copyWith(
                               color: colorScheme.onSurfaceVariant,
                             ),
