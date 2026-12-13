@@ -3117,20 +3117,43 @@ For yellow and red ones
       await tester.tap(find.text('Launch Reader'));
       await tester.pumpAndSettle();
 
-      // Cycle speed preset from Med (1) -> Fast (2) and verify persistence.
-      expect(find.text('Med'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('reader_autoscroll_speed_button')));
+      // Menu is initially collapsed; tapping top-right circular button slides it open.
+      final Finder menuButton = find.byKey(
+        const Key('reader_autoscroll_menu_button'),
+      );
+      expect(menuButton, findsOneWidget);
+      expect(
+        find.byKey(const Key('reader_autoscroll_menu_panel')),
+        findsNothing,
+      );
+
+      await tester.tap(menuButton);
       await tester.pumpAndSettle();
-      expect(find.text('Fast'), findsOneWidget);
+      expect(
+        find.byKey(const Key('reader_autoscroll_menu_panel')),
+        findsOneWidget,
+      );
+
+      // Select Fast (2) inside slide-out panel and verify persistence.
+      await tester.tap(find.byKey(const Key('reader_autoscroll_speed_2')));
+      await tester.pumpAndSettle();
       expect((await prefsRepo.load()).autoScrollSpeedLevel, 2);
 
-      // Start Auto-Scroll and verify scroll position advances over ticks.
+      // Start Auto-Scroll and close the slide-out panel while continuing to scroll.
       final Finder toggleButton = find.byKey(
         const Key('reader_autoscroll_toggle_button'),
       );
       await tester.tap(toggleButton);
       await tester.pump();
-      expect(find.text('Pause'), findsOneWidget);
+      expect(find.text('Pause Scroll'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('reader_autoscroll_close_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.byKey(const Key('reader_autoscroll_menu_panel')),
+        findsNothing,
+      );
 
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
@@ -3139,15 +3162,48 @@ For yellow and red ones
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
       expect(position.pixels, greaterThan(10.0));
+      expect(position.pixels, lessThan(position.maxScrollExtent));
+
+      // Floating circular button stays visible at any scroll offset without scrolling up.
+      expect(menuButton, findsOneWidget);
+      expect(tester.getTopRight(menuButton).dy, lessThan(120.0));
+
+      // Open menu partway down, switch speed live to Slow (0), and verify scrolling continues.
+      await tester.tap(menuButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(
+        find.byKey(const Key('reader_autoscroll_menu_panel')),
+        findsOneWidget,
+      );
+
+      final double offsetBeforeSlow = position.pixels;
+      await tester.tap(find.byKey(const Key('reader_autoscroll_speed_0')));
+      await tester.pump();
+      expect((await prefsRepo.load()).autoScrollSpeedLevel, 0);
+
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(position.pixels, greaterThan(offsetBeforeSlow));
+
+      // Manual drag (e.g. scrolling back up) pauses Auto-Scroll immediately.
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, 120),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Start Scroll'), findsOneWidget);
 
       // Reaching the bottom stops Auto-Scroll automatically.
       position.jumpTo(position.maxScrollExtent - 5.0);
+      await tester.pump();
+      await tester.tap(toggleButton);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(position.pixels, closeTo(position.maxScrollExtent, 0.5));
-      expect(find.text('Auto-Scroll'), findsOneWidget);
+      expect(find.text('Start Scroll'), findsOneWidget);
 
       // Restart from top and pop mid-scroll to verify clean ticker & wake disposal.
       position.jumpTo(0.0);
@@ -3155,7 +3211,7 @@ For yellow and red ones
       await tester.tap(toggleButton);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Pause'), findsOneWidget);
+      expect(find.text('Pause Scroll'), findsOneWidget);
 
       Navigator.of(tester.element(find.byType(HymnReaderScreen))).pop();
       await tester.pumpAndSettle();
