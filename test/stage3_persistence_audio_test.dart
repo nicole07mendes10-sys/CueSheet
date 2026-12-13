@@ -214,12 +214,13 @@ void main() {
             );
         expect(await cancelledPicker.pickAudioForHymn('hymn-102'), isNull);
 
-        // 3. Valid <=10 MB file is copied into <dir>/audio/ and deleted on remove.
+        // 3. Valid <=10 MB file is copied into <dir>/audio/, stores portable relative
+        // path, preserves lowercase .m4a extension, and cleans disk on remove.
         final LocalHymnAudioPickerService validPicker =
             LocalHymnAudioPickerService(
               directoryProvider: () async => tempDir,
               fileChooser: () async => SelectedAudioFile(
-                name: 'soprano_part.m4a',
+                name: 'My Soprano (Live)!.M4A',
                 sizeBytes: 2048,
                 path: tinyAudio.path,
               ),
@@ -233,11 +234,18 @@ void main() {
         final PickedAudioClip clip = accepted!.clip!;
         expect(clip.durationLabel, '3:05');
         expect(clip.fileSizeBytes, 2048);
-        expect(clip.localFilePath, contains('/audio/'));
-        expect(await File(clip.localFilePath).exists(), isTrue);
+        expect(clip.localFilePath, startsWith('audio/'));
+        expect(clip.localFilePath, endsWith('.m4a'));
+        expect(clip.localFilePath, contains('My_Soprano_Live'));
+        final String resolvedPickedPath = await resolveAudioFilePath(
+          clip.localFilePath,
+          directoryProvider: () async => tempDir,
+        );
+        expect(await File(resolvedPickedPath).exists(), isTrue);
 
         final HymnbookController controller = HymnbookController(
           repository: InMemoryHymnRepository(),
+          onDeleteLocalAudioFile: validPicker.deleteLocalAudioFile,
         );
         const String trackId = 'track-disk-test';
         controller.addAudioTrack(
@@ -256,7 +264,94 @@ void main() {
 
         controller.removeAudioTrack('hymn-102', trackId);
         await Future<void>.delayed(const Duration(milliseconds: 20));
-        expect(await File(clip.localFilePath).exists(), isFalse);
+        expect(await File(resolvedPickedPath).exists(), isFalse);
+      },
+    );
+
+    test(
+      'resolveAudioFilePath handles iOS sandbox UUID rotation for relative and legacy absolute paths',
+      () async {
+        final Directory oldDocs = await Directory.systemTemp.createTemp(
+          'cuesheet_old_uuid_',
+        );
+        final Directory newDocs = await Directory.systemTemp.createTemp(
+          'cuesheet_new_uuid_',
+        );
+        addTearDown(() async {
+          if (await oldDocs.exists()) {
+            await oldDocs.delete(recursive: true);
+          }
+          if (await newDocs.exists()) {
+            await newDocs.delete(recursive: true);
+          }
+        });
+
+        final File sourceFile = File('${oldDocs.path}/picked_source.M4A');
+        await sourceFile.writeAsBytes(List<int>.filled(1024, 7));
+
+        final LocalHymnAudioPickerService picker = LocalHymnAudioPickerService(
+          directoryProvider: () async => oldDocs,
+          fileChooser: () async => SelectedAudioFile(
+            name: 'Choir Rehearsal.M4A',
+            path: sourceFile.path,
+          ),
+          durationProber: (String _) async => const Duration(seconds: 42),
+        );
+
+        final AudioPickResult? picked = await picker.pickAudioForHymn('hymn-101');
+        expect(picked?.isSuccess, isTrue);
+        final String relativePath = picked!.clip!.localFilePath;
+        expect(relativePath, startsWith('audio/'));
+        expect(relativePath, endsWith('.m4a'));
+
+        // Simulate iOS rotating the container UUID: copy contents into newDocs/audio/
+        // and remove oldDocs completely.
+        final String oldResolved = await resolveAudioFilePath(
+          relativePath,
+          directoryProvider: () async => oldDocs,
+        );
+        final Directory newAudioDir = Directory('${newDocs.path}/audio');
+        await newAudioDir.create(recursive: true);
+        final String fileNameOnly = relativePath.substring('audio/'.length);
+        await File(oldResolved).copy('${newAudioDir.path}/$fileNameOnly');
+        await oldDocs.delete(recursive: true);
+
+        // 1. Relative path resolves cleanly against the new container directory.
+        final String rotatedRelative = await resolveAudioFilePath(
+          relativePath,
+          directoryProvider: () async => newDocs,
+        );
+        expect(rotatedRelative, '${newDocs.path}/$relativePath');
+        expect(await File(rotatedRelative).exists(), isTrue);
+
+        // 2. Legacy persisted absolute path recovers cleanly against newDocs/audio/.
+        final String legacyAbsolutePath =
+            '/var/mobile/Containers/Data/Application/OLD-UUID-1234/Documents/audio/$fileNameOnly';
+        final String recoveredLegacy = await resolveAudioFilePath(
+          legacyAbsolutePath,
+          directoryProvider: () async => newDocs,
+        );
+        expect(recoveredLegacy, '${newDocs.path}/audio/$fileNameOnly');
+        expect(await File(recoveredLegacy).exists(), isTrue);
+
+        // 3. Missing local audio file surfaces a clear error and resets active track state.
+        final JustAudioPlayerService playerService = JustAudioPlayerService(
+          directoryProvider: () async => newDocs,
+        );
+        addTearDown(playerService.dispose);
+        await playerService.togglePlayTrack(
+          const HymnAudioTrack(
+            id: 'missing-track',
+            label: 'Alto',
+            fileNameOrUrl: 'missing_alto.m4a',
+            durationLabel: '1:10',
+            localFilePath: 'audio/does_not_exist.m4a',
+          ),
+        );
+        expect(playerService.activeTrackId, isNull);
+        expect(playerService.isPlaying, isFalse);
+        expect(playerService.duration, Duration.zero);
+        expect(playerService.errorMessage, contains('missing_alto.m4a'));
       },
     );
   });

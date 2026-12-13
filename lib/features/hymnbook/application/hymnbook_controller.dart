@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/hymn_audio_service.dart';
 import '../data/hymn_repository.dart';
 import '../data/sample_hymns.dart';
 import '../domain/hymn.dart';
@@ -134,7 +135,11 @@ class HymnbookController extends ChangeNotifier {
 
   static Future<void> _defaultDeleteLocalFile(String path) async {
     try {
-      final File file = File(path);
+      final String resolvedPath = await resolveAudioFilePath(path);
+      if (resolvedPath.isEmpty) {
+        return;
+      }
+      final File file = File(resolvedPath);
       if (await file.exists()) {
         await file.delete();
       }

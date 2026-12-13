@@ -10,6 +10,59 @@ import 'package:path_provider/path_provider.dart';
 import '../../../core/constants/json_parsing.dart';
 import '../domain/hymn.dart';
 
+/// Resolves a persisted [storedPath] (either a portable relative path such as
+/// `audio/<filename>.m4a` or a legacy absolute path whose iOS container UUID
+/// may have rotated) to a concrete path inside the current Documents directory.
+Future<String> resolveAudioFilePath(
+  String storedPath, {
+  Future<Directory> Function()? directoryProvider,
+}) async {
+  final String trimmed = storedPath.trim();
+  if (trimmed.isEmpty) {
+    return '';
+  }
+
+  final Directory docsDir = directoryProvider != null
+      ? await directoryProvider()
+      : await getApplicationDocumentsDirectory();
+  final String normalized = trimmed.replaceAll('\\', '/');
+  final bool isAbsolute =
+      normalized.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(normalized);
+
+  if (!isAbsolute) {
+    final String relativePath = normalized.startsWith('./')
+        ? normalized.substring(2)
+        : normalized;
+    return '${docsDir.path}/$relativePath';
+  }
+
+  // Keep valid existing absolute paths (e.g. unchanged desktop/Android paths),
+  // unless an iOS container UUID rotation invalidated the legacy absolute path.
+  if (await File(trimmed).exists()) {
+    return trimmed;
+  }
+
+  const String audioSegment = '/audio/';
+  final int audioIdx = normalized.lastIndexOf(audioSegment);
+  if (audioIdx != -1) {
+    final String relativeAfterAudio = normalized.substring(
+      audioIdx + audioSegment.length,
+    );
+    if (relativeAfterAudio.isNotEmpty) {
+      return '${docsDir.path}/audio/$relativeAfterAudio';
+    }
+  }
+
+  final int lastSlash = normalized.lastIndexOf('/');
+  final String baseName = lastSlash == -1
+      ? normalized
+      : normalized.substring(lastSlash + 1);
+  if (baseName.isEmpty) {
+    return trimmed;
+  }
+  return '${docsDir.path}/audio/$baseName';
+}
+
 /// Allowed lightweight audio extensions for CueSheet reference clips.
 const List<String> allowedAudioExtensions = <String>[
   'm4a',
@@ -165,10 +218,31 @@ class LocalHymnAudioPickerService implements HymnAudioPickerService {
         await audioDir.create(recursive: true);
       }
 
-      final String safeName = _sanitizeFileName(picked.name);
-      final String targetPath =
-          '${audioDir.path}/${hymnId}_${DateTime.now().microsecondsSinceEpoch}_$safeName';
-      await sourceFile.copy(targetPath);
+      final String safeName = _sanitizeFileName(
+        picked.name,
+        fallbackPath: picked.path,
+      );
+      final String safeHymnPrefix = hymnId.replaceAll(
+        RegExp(r'[^A-Za-z0-9_-]'),
+        '_',
+      );
+      final String relativePath =
+          'audio/${safeHymnPrefix}_${DateTime.now().microsecondsSinceEpoch}_$safeName';
+      final String targetPath = '${docsDir.path}/$relativePath';
+      final File copiedFile = await sourceFile.copy(targetPath);
+
+      if (!await copiedFile.exists()) {
+        return const AudioPickResult.error(
+          'Could not verify the copied audio file on this device.',
+        );
+      }
+      final int copiedBytes = await copiedFile.length();
+      if (copiedBytes <= 0) {
+        await deleteLocalAudioFile(relativePath);
+        return const AudioPickResult.error(
+          'The selected audio file appears to be empty (0 bytes).',
+        );
+      }
 
       final Duration? probedDuration = await _probeDuration(targetPath);
       final String durationLabel = probedDuration == null
@@ -178,8 +252,8 @@ class LocalHymnAudioPickerService implements HymnAudioPickerService {
       return AudioPickResult.success(
         PickedAudioClip(
           fileName: picked.name,
-          localFilePath: targetPath,
-          fileSizeBytes: byteLength,
+          localFilePath: relativePath,
+          fileSizeBytes: copiedBytes,
           durationLabel: durationLabel,
         ),
       );
@@ -199,7 +273,14 @@ class LocalHymnAudioPickerService implements HymnAudioPickerService {
   @override
   Future<void> deleteLocalAudioFile(String localFilePath) async {
     try {
-      final File file = File(localFilePath);
+      final String resolvedPath = await resolveAudioFilePath(
+        localFilePath,
+        directoryProvider: _directoryProvider,
+      );
+      if (resolvedPath.isEmpty) {
+        return;
+      }
+      final File file = File(resolvedPath);
       if (await file.exists()) {
         await file.delete();
       }
@@ -231,7 +312,10 @@ class LocalHymnAudioPickerService implements HymnAudioPickerService {
     }
     final AudioPlayer probePlayer = AudioPlayer();
     try {
-      return await probePlayer.setFilePath(filePath);
+      return await probePlayer.setAudioSource(
+        AudioSource.file(filePath),
+        preload: true,
+      );
     } on Object {
       return null;
     } finally {
@@ -239,9 +323,35 @@ class LocalHymnAudioPickerService implements HymnAudioPickerService {
     }
   }
 
-  String _sanitizeFileName(String rawName) {
-    final String cleaned = rawName.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-    return cleaned.isEmpty ? 'clip.m4a' : cleaned;
+  String _sanitizeFileName(String rawName, {String fallbackPath = ''}) {
+    final String extension = _resolveLowercaseExtension(
+      rawName,
+      fallbackPath: fallbackPath,
+    );
+    final int lastDot = rawName.lastIndexOf('.');
+    final String rawStem = lastDot > 0 ? rawName.substring(0, lastDot) : rawName;
+    final String cleanedStem = rawStem
+        .replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')
+        .replaceAll(RegExp(r'_+'), '_')
+        .replaceAll(RegExp(r'^[_-]+|[_-]+$'), '');
+    final String safeStem = cleanedStem.isEmpty ? 'clip' : cleanedStem;
+    return '$safeStem.$extension';
+  }
+
+  String _resolveLowercaseExtension(
+    String rawName, {
+    String fallbackPath = '',
+  }) {
+    for (final String candidate in <String>[rawName, fallbackPath]) {
+      final int dotIndex = candidate.lastIndexOf('.');
+      if (dotIndex != -1 && dotIndex < candidate.length - 1) {
+        final String ext = candidate.substring(dotIndex + 1).toLowerCase();
+        if (allowedAudioExtensions.contains(ext)) {
+          return ext;
+        }
+      }
+    }
+    return 'm4a';
   }
 }
 
@@ -279,9 +389,13 @@ abstract class HymnAudioPlayerService extends ChangeNotifier {
 /// at a time and cleaning up subscriptions on [dispose].
 class JustAudioPlayerService extends HymnAudioPlayerService {
   /// Creates a [JustAudioPlayerService].
-  JustAudioPlayerService({AudioPlayer? player}) : _injectedPlayer = player;
+  JustAudioPlayerService({
+    AudioPlayer? player,
+    this._directoryProvider,
+  }) : _injectedPlayer = player;
 
   final AudioPlayer? _injectedPlayer;
+  final Future<Directory> Function()? _directoryProvider;
   AudioPlayer? _player;
   StreamSubscription<PlayerState>? _stateSub;
   StreamSubscription<Duration>? _positionSub;
@@ -319,21 +433,34 @@ class JustAudioPlayerService extends HymnAudioPlayerService {
     }
     final AudioPlayer player = _injectedPlayer ?? AudioPlayer();
     _player = player;
-    _stateSub = player.playerStateStream.listen((PlayerState state) {
-      if (_disposed) {
-        return;
-      }
-      final bool completed =
-          state.processingState == ProcessingState.completed;
-      _isPlaying = state.playing && !completed;
-      _isLoading =
-          state.processingState == ProcessingState.loading ||
-          state.processingState == ProcessingState.buffering;
-      if (completed) {
-        _position = _duration;
-      }
-      notifyListeners();
-    });
+    _stateSub = player.playerStateStream.listen(
+      (PlayerState state) {
+        if (_disposed) {
+          return;
+        }
+        final bool completed =
+            state.processingState == ProcessingState.completed;
+        _isPlaying = state.playing && !completed;
+        _isLoading =
+            state.processingState == ProcessingState.loading ||
+            state.processingState == ProcessingState.buffering;
+        if (completed) {
+          _position = _duration;
+        }
+        notifyListeners();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (_disposed) {
+          return;
+        }
+        if (kDebugMode) {
+          debugPrint('JustAudio stream error: $error');
+        }
+        _resetFailedPlayback(
+          'Playback interrupted ($error). Try re-attaching a .m4a or .mp3 clip.',
+        );
+      },
+    );
     _positionSub = player.positionStream.listen((Duration nextPos) {
       if (_disposed) {
         return;
@@ -351,6 +478,16 @@ class JustAudioPlayerService extends HymnAudioPlayerService {
     return player;
   }
 
+  void _resetFailedPlayback(String message) {
+    _activeTrackId = null;
+    _isLoading = false;
+    _isPlaying = false;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _errorMessage = message;
+    notifyListeners();
+  }
+
   @override
   Future<void> togglePlayTrack(HymnAudioTrack track) async {
     if (!track.isPlayable) {
@@ -364,14 +501,39 @@ class JustAudioPlayerService extends HymnAudioPlayerService {
     _errorMessage = null;
 
     if (_activeTrackId == track.id) {
-      if (_isPlaying) {
-        await player.pause();
-        return;
+      try {
+        if (_isPlaying) {
+          await player.pause();
+          return;
+        }
+        if (player.processingState == ProcessingState.completed) {
+          await player.seek(Duration.zero);
+        }
+        await player.play();
+      } on PlayerException catch (error) {
+        if (kDebugMode) {
+          debugPrint(
+            'JustAudio PlayerException [${error.code}]: ${error.message}',
+          );
+        }
+        _resetFailedPlayback(
+          'Unable to play "${track.fileNameOrUrl}" (${error.message ?? 'code ${error.code}'}). Try re-attaching a .m4a or .mp3 clip.',
+        );
+      } on PlatformException catch (error) {
+        if (kDebugMode) {
+          debugPrint(
+            'JustAudio PlatformException [${error.code}]: ${error.message}',
+          );
+        }
+        _resetFailedPlayback(
+          'Could not play "${track.fileNameOrUrl}" (${error.message ?? error.code}).',
+        );
+      } on Object catch (error) {
+        if (kDebugMode) {
+          debugPrint('JustAudio unexpected play error: $error');
+        }
+        _resetFailedPlayback('Could not resume "${track.fileNameOrUrl}".');
       }
-      if (player.processingState == ProcessingState.completed) {
-        await player.seek(Duration.zero);
-      }
-      await player.play();
       return;
     }
 
@@ -388,9 +550,37 @@ class JustAudioPlayerService extends HymnAudioPlayerService {
       final String? remoteUrl = track.remoteUrl;
       Duration? loadedDuration;
       if (localPath != null && localPath.isNotEmpty) {
-        loadedDuration = await player.setFilePath(localPath);
+        final String resolvedPath = await resolveAudioFilePath(
+          localPath,
+          directoryProvider: _directoryProvider,
+        );
+        final File localFile = File(resolvedPath);
+        if (resolvedPath.isEmpty || !await localFile.exists()) {
+          if (kDebugMode) {
+            debugPrint(
+              'JustAudio missing file for "${track.fileNameOrUrl}": stored="$localPath", resolved="$resolvedPath"',
+            );
+          }
+          _resetFailedPlayback(
+            'Audio file "${track.fileNameOrUrl}" is missing from this device. Remove this slot and re-attach a .m4a or .mp3 clip.',
+          );
+          return;
+        }
+        if (await localFile.length() == 0) {
+          _resetFailedPlayback(
+            'Audio file "${track.fileNameOrUrl}" is empty (0 bytes) and cannot be played.',
+          );
+          return;
+        }
+        loadedDuration = await player.setAudioSource(
+          AudioSource.file(resolvedPath),
+          preload: true,
+        );
       } else if (remoteUrl != null && remoteUrl.isNotEmpty) {
-        loadedDuration = await player.setUrl(remoteUrl);
+        loadedDuration = await player.setAudioSource(
+          AudioSource.uri(Uri.parse(remoteUrl)),
+          preload: true,
+        );
       }
       if (_disposed) {
         return;
@@ -402,15 +592,30 @@ class JustAudioPlayerService extends HymnAudioPlayerService {
       notifyListeners();
       await player.play();
     } on PlayerException catch (error) {
-      _isLoading = false;
-      _isPlaying = false;
-      _errorMessage = error.message ?? 'Unable to play this audio file.';
-      notifyListeners();
-    } on Object {
-      _isLoading = false;
-      _isPlaying = false;
-      _errorMessage = 'Could not load audio track.';
-      notifyListeners();
+      if (kDebugMode) {
+        debugPrint(
+          'JustAudio PlayerException [${error.code}]: ${error.message}',
+        );
+      }
+      _resetFailedPlayback(
+        'Unable to play "${track.fileNameOrUrl}" (${error.message ?? 'code ${error.code}'}). Try converting it to a standard .m4a or .mp3 file.',
+      );
+    } on PlatformException catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          'JustAudio PlatformException [${error.code}]: ${error.message} (${error.details})',
+        );
+      }
+      _resetFailedPlayback(
+        'Could not decode "${track.fileNameOrUrl}" (${error.message ?? error.code}). Please try a standard .m4a or .mp3 file.',
+      );
+    } on Object catch (error) {
+      if (kDebugMode) {
+        debugPrint('JustAudio unexpected load error: $error');
+      }
+      _resetFailedPlayback(
+        'Could not load "${track.fileNameOrUrl}". Try re-attaching a .m4a or .mp3 file.',
+      );
     }
   }
 
