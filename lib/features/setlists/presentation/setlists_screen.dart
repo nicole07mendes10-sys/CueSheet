@@ -31,15 +31,11 @@ class SetlistsScreen extends StatelessWidget {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (BuildContext sheetContext) => _NewSetlistSheet(
-        onCreate: ({
-          required String title,
-          required String serviceDate,
-          required String subtitle,
-        }) {
+        onCreate: ({required String title, required String serviceDate}) {
           setlistController.createSetlist(
             title: title,
             serviceDate: serviceDate,
-            subtitle: subtitle,
+            subtitle: '',
           );
         },
       ),
@@ -329,14 +325,48 @@ class _EmptySetlistsView extends StatelessWidget {
   }
 }
 
+/// Returns the upcoming Sunday (or today if today is Sunday) for default setlists.
+DateTime defaultNextServiceDate([DateTime? reference]) {
+  final DateTime now = reference ?? DateTime.now();
+  final DateTime today = DateTime(now.year, now.month, now.day);
+  final int daysUntilSunday = (DateTime.sunday - today.weekday) % 7;
+  return today.add(Duration(days: daysUntilSunday));
+}
+
+/// Formats [date] cleanly without external dependencies (e.g., `Sun, Dec 20, 2026`).
+String formatSetlistServiceDate(DateTime date) {
+  const List<String> weekdays = <String>[
+    'Mon',
+    'Tue',
+    'Wed',
+    'Thu',
+    'Fri',
+    'Sat',
+    'Sun',
+  ];
+  const List<String> months = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final String weekday = weekdays[date.weekday - 1];
+  final String month = months[date.month - 1];
+  return '$weekday, $month ${date.day}, ${date.year}';
+}
+
 class _NewSetlistSheet extends StatefulWidget {
   const _NewSetlistSheet({required this.onCreate});
 
-  final void Function({
-    required String title,
-    required String serviceDate,
-    required String subtitle,
-  })
+  final void Function({required String title, required String serviceDate})
   onCreate;
 
   @override
@@ -346,21 +376,54 @@ class _NewSetlistSheet extends StatefulWidget {
 class _NewSetlistSheetState extends State<_NewSetlistSheet> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _titleController = TextEditingController();
-  final TextEditingController _dateController = TextEditingController(
-    text: 'Sun, Dec 20',
+  late DateTime _selectedDate = defaultNextServiceDate();
+  late final TextEditingController _dateController = TextEditingController(
+    text: formatSetlistServiceDate(_selectedDate),
   );
-  final TextEditingController _subtitleController = TextEditingController();
 
   @override
   void dispose() {
     _titleController.dispose();
     _dateController.dispose();
-    _subtitleController.dispose();
     super.dispose();
   }
 
   void _dismissKeyboard() {
     FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  Future<void> _pickServiceDate() async {
+    _dismissKeyboard();
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      builder: (BuildContext pickerContext, Widget? child) {
+        return Theme(
+          data: theme.copyWith(
+            datePickerTheme: DatePickerThemeData(
+              backgroundColor: colorScheme.surfaceContainerLow,
+              headerBackgroundColor: colorScheme.primary,
+              headerForegroundColor: colorScheme.onPrimary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    setState(() {
+      _selectedDate = DateTime(picked.year, picked.month, picked.day);
+      _dateController.text = formatSetlistServiceDate(_selectedDate);
+    });
   }
 
   void _submit() {
@@ -370,7 +433,6 @@ class _NewSetlistSheetState extends State<_NewSetlistSheet> {
     widget.onCreate(
       title: _titleController.text,
       serviceDate: _dateController.text,
-      subtitle: _subtitleController.text,
     );
     Navigator.of(context).pop();
   }
@@ -411,11 +473,14 @@ class _NewSetlistSheetState extends State<_NewSetlistSheet> {
               ),
               const SizedBox(height: 12),
               TextFormField(
-                key: const Key('new_setlist_date_field'),
+                key: const Key('setlist_date_picker_field'),
                 controller: _dateController,
+                readOnly: true,
+                showCursor: false,
+                onTap: _pickServiceDate,
                 decoration: const InputDecoration(
                   labelText: 'Service Date',
-                  hintText: 'Sun, Dec 20',
+                  suffixIcon: Icon(Icons.calendar_today_rounded, size: 18),
                 ),
                 validator: (String? value) {
                   if ((value?.trim() ?? '').isEmpty) {
@@ -423,16 +488,6 @@ class _NewSetlistSheetState extends State<_NewSetlistSheet> {
                   }
                   return null;
                 },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('new_setlist_subtitle_field'),
-                controller: _subtitleController,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Occasion or Choir Group (Optional)',
-                  hintText: 'e.g. Fourth Sunday of Advent · Parish Choir',
-                ),
               ),
               const SizedBox(height: 18),
               ElevatedButton.icon(

@@ -14,6 +14,7 @@ import 'package:cuesheet/features/setlists/application/setlist_controller.dart';
 import 'package:cuesheet/features/setlists/data/setlist_repository.dart';
 import 'package:cuesheet/features/setlists/domain/setlist.dart';
 import 'package:cuesheet/features/setlists/presentation/setlist_detail_screen.dart';
+import 'package:cuesheet/features/setlists/presentation/setlists_screen.dart';
 import 'package:cuesheet/features/setlists/presentation/widgets/setlist_entry_picker_sheet.dart';
 import 'package:cuesheet/main.dart';
 
@@ -66,26 +67,40 @@ void main() {
       await tester.tap(find.text('Setlists'));
       await tester.pumpAndSettle();
 
-      // Create a new setlist.
+      // Create a new setlist using Setlist Title + calendar Service Date picker.
       await tester.tap(find.byKey(const Key('new_setlist_button')));
       await tester.pumpAndSettle();
+
+      expect(find.text('Occasion or Choir Group (Optional)'), findsNothing);
+      expect(find.byKey(const Key('new_setlist_subtitle_field')), findsNothing);
 
       await tester.enterText(
         find.byKey(const Key('new_setlist_title_field')),
         'Christmas Vigil Mass',
       );
-      await tester.enterText(
-        find.byKey(const Key('new_setlist_date_field')),
-        'Thu, Dec 24',
+
+      final DateTime defaultDate = defaultNextServiceDate();
+      final int targetDay = defaultDate.day == 15 ? 20 : 15;
+      final String expectedPickedDate = formatSetlistServiceDate(
+        DateTime(defaultDate.year, defaultDate.month, targetDay),
       );
-      await tester.enterText(
-        find.byKey(const Key('new_setlist_subtitle_field')),
-        'Youth & Adult Choir',
-      );
+
+      await tester.tap(find.byKey(const Key('setlist_date_picker_field')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CalendarDatePicker), findsOneWidget);
+      await tester.tap(find.text('$targetDay').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(expectedPickedDate), findsOneWidget);
+
       await tester.tap(find.byKey(const Key('confirm_create_setlist_button')));
       await tester.pumpAndSettle();
 
       expect(find.text('Christmas Vigil Mass'), findsOneWidget);
+      expect(find.text(expectedPickedDate), findsOneWidget);
       expect(find.text('0 hymns'), findsOneWidget);
 
       // Open empty setlist and verify empty state + Add Hymn picker.
