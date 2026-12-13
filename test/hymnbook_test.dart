@@ -462,7 +462,10 @@ Waking or sleeping, Thy presence my light.
 
     final HymnOcrResult result = formatRecognizedHymnText(rawOcr);
     expect(result.hasLyrics, isTrue);
+    expect(result.suggestedNumber, '104');
+    expect(result.suggestedPageNumber, '42');
     expect(result.suggestedTitle, 'Be Thou My Vision');
+    expect(result.suggestedAuthorOrTune, isEmpty);
     expect(
       result.formattedVersesText,
       'Verse 1:\n'
@@ -552,7 +555,7 @@ I will tend the poor and lame.
 ''';
 
     final HymnOcrResult shorthandResult = formatRecognizedHymnText(shorthandHymn);
-    expect(shorthandResult.suggestedTitle, isNull);
+    expect(shorthandResult.suggestedTitle, isEmpty);
     expect(
       shorthandResult.formattedVersesText,
       'Chorus:\n'
@@ -615,7 +618,7 @@ Let your song be sung from mountains high
 Yahweh's people dance for joy
 O come before the Lord
 ''');
-    expect(markerFirst.suggestedTitle, isNull);
+    expect(markerFirst.suggestedTitle, isEmpty);
     final List<HymnVerse> markerVerses = parseHymnVerses(
       markerFirst.formattedVersesText,
     );
@@ -637,7 +640,7 @@ Through many dangers toils and snares
 I have already come
 ''';
     final HymnOcrResult unlabeledResult = formatRecognizedHymnText(unlabeled);
-    expect(unlabeledResult.suggestedTitle, isNull);
+    expect(unlabeledResult.suggestedTitle, isEmpty);
     final List<HymnVerse> unlabeledVerses = parseHymnVerses(
       unlabeledResult.formattedVersesText,
     );
@@ -1985,6 +1988,177 @@ Prone to wander, Lord I feel it.
 
       expect(numberField.controller?.text, isNot(contains(',')));
       expect(pageField.controller?.text, isNot(contains(',')));
+    },
+  );
+
+  test(
+    'formatRecognizedHymnText extracts numbered all-caps title, subtitle, bottom page number, and (a)/Ch:/(b) cards',
+    () {
+      const String christmasHymnOcr = '''
+26. SO THIS IS CHRISTMAS
+War is over if you want it (2)
+
+(a) And so this is Christmas
+And what have you done
+Another year over
+And a new one just begun
+And so this is Christmas
+I hope you have fun
+The near and the dear ones
+The old and the young
+
+Ch: A very Merry Christmas
+And a happy New Year
+
+(b) And so this is Christmas
+For weak and for strong
+For rich and the poor ones
+The world is so wrong
+And so happy Christmas
+For black and for white
+For yellow and red ones
+Let's stop all the fight
+
+304
+''';
+
+      final OcrRecognitionResult result = formatRecognizedHymnText(
+        christmasHymnOcr,
+      );
+      expect(result.hasLyrics, isTrue);
+      expect(result.suggestedNumber, '26');
+      expect(result.suggestedPageNumber, '304');
+      expect(result.suggestedTitle, 'So This Is Christmas');
+      expect(result.suggestedAuthorOrTune, 'War is over if you want it (2)');
+
+      final List<HymnVerse> cards = parseHymnVerses(result.formattedLyrics);
+      expect(cards.length, 3);
+      expect(cards[0].label, 'Verse 1');
+      expect(cards[0].lines.length, 8);
+      expect(cards[0].isChorus, isFalse);
+      expect(cards[1].label, 'Chorus');
+      expect(cards[1].lines.length, 2);
+      expect(cards[1].isChorus, isTrue);
+      expect(cards[2].label, 'Verse 2');
+      expect(cards[2].lines.length, 8);
+      expect(cards[2].isChorus, isFalse);
+
+      // Split header (`26.` on line 1, `SO THIS IS CHRISTMAS` on line 2) and tilted margin merge.
+      const List<OcrLayoutLine> tiltedLines = <OcrLayoutLine>[
+        OcrLayoutLine(
+          text: '26.',
+          boundingBox: Rect.fromLTWH(16, 20, 30, 22),
+        ),
+        OcrLayoutLine(
+          text: 'SO THIS IS CHRISTMAS',
+          boundingBox: Rect.fromLTWH(56, 30, 210, 22),
+        ),
+        OcrLayoutLine(
+          text: '(a)',
+          boundingBox: Rect.fromLTWH(16, 80, 28, 20),
+        ),
+        OcrLayoutLine(
+          text: 'And so this is Christmas',
+          boundingBox: Rect.fromLTWH(54, 90, 200, 20),
+        ),
+        OcrLayoutLine(
+          text: 'And what have you done',
+          boundingBox: Rect.fromLTWH(54, 115, 195, 20),
+        ),
+      ];
+      final String reconstructed = reconstructTextWithLayoutBreaks(tiltedLines);
+      final OcrRecognitionResult splitHeaderResult = formatRecognizedHymnText(
+        reconstructed,
+      );
+      expect(splitHeaderResult.suggestedNumber, '26');
+      expect(splitHeaderResult.suggestedTitle, 'So This Is Christmas');
+      final List<HymnVerse> splitCards = parseHymnVerses(
+        splitHeaderResult.formattedLyrics,
+      );
+      expect(splitCards.length, 1);
+      expect(splitCards[0].label, 'Verse 1');
+      expect(splitCards[0].lines, <String>[
+        'And so this is Christmas',
+        'And what have you done',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'HymnEditorScreen auto-fills Hymn No., Page No., Title, Author/Tune, and Lyrics after OCR scan',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+      final _FakeHymnOcrService fakeOcr = _FakeHymnOcrService()
+        ..nextResult = const OcrRecognitionResult.success(
+          rawText: '26. SO THIS IS CHRISTMAS\nWar is over if you want it (2)\n304',
+          formattedVersesText:
+              'Verse 1:\nAnd so this is Christmas\n\nChorus:\nA very Merry Christmas',
+          suggestedNumber: '26',
+          suggestedPageNumber: '304',
+          suggestedTitle: 'So This Is Christmas',
+          suggestedAuthorOrTune: 'War is over if you want it (2)',
+        );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnEditorScreen(
+            controller: controller,
+            ocrService: fakeOcr,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Finder scanBtn = find.byKey(const Key('scan_lyrics_button'));
+      await tester.ensureVisible(scanBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(scanBtn);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('scan_source_camera')));
+      await tester.pumpAndSettle();
+
+      final TextField numberField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_number_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final TextField pageField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_page_number_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final TextField titleField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_title_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final TextField authorField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_author_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final TextField versesField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_verses_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+
+      expect(numberField.controller?.text, '26');
+      expect(pageField.controller?.text, '304');
+      expect(titleField.controller?.text, 'So This Is Christmas');
+      expect(authorField.controller?.text, 'War is over if you want it (2)');
+      expect(
+        versesField.controller?.text,
+        'Verse 1:\nAnd so this is Christmas\n\nChorus:\nA very Merry Christmas',
+      );
     },
   );
 }

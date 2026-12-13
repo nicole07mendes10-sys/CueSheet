@@ -312,16 +312,33 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
       return;
     }
 
-    final String? suggestedTitle = result.suggestedTitle;
-    if (_titleController.text.trim().isEmpty &&
-        suggestedTitle != null &&
-        suggestedTitle.trim().isNotEmpty) {
-      _titleController.text = suggestedTitle.trim();
+    final String suggestedNumber = result.suggestedNumber
+        .replaceAll(',', '')
+        .trim();
+    if (_numberController.text.trim().isEmpty && suggestedNumber.isNotEmpty) {
+      _numberController.text = suggestedNumber;
+    }
+
+    final String suggestedPage = result.suggestedPageNumber
+        .replaceAll(',', '')
+        .trim();
+    if (_pageNumberController.text.trim().isEmpty && suggestedPage.isNotEmpty) {
+      _pageNumberController.text = suggestedPage;
+    }
+
+    final String suggestedTitle = result.suggestedTitle.trim();
+    if (_titleController.text.trim().isEmpty && suggestedTitle.isNotEmpty) {
+      _titleController.text = suggestedTitle;
+    }
+
+    final String suggestedAuthor = result.suggestedAuthorOrTune.trim();
+    if (_authorController.text.trim().isEmpty && suggestedAuthor.isNotEmpty) {
+      _authorController.text = suggestedAuthor;
     }
 
     final String existingLyrics = _versesController.text.trim();
     if (existingLyrics.isEmpty) {
-      _versesController.text = result.formattedVersesText;
+      _versesController.text = result.formattedLyrics;
       _showFeedback('Scanned lyrics added. Review text and add [Chord] markers.');
       return;
     }

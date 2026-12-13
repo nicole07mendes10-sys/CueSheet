@@ -38,21 +38,26 @@ String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
     return '';
   }
 
+  final double medianLineHeight = _median(
+    nonEmpty
+        .map((OcrLayoutLine line) => math.max(line.boundingBox.height, 8.0))
+        .toList(growable: false),
+  );
+
   final List<OcrLayoutLine> sorted = List<OcrLayoutLine>.of(nonEmpty)
     ..sort((OcrLayoutLine a, OcrLayoutLine b) {
-      final double minHeight = math.min(
-        math.max(a.boundingBox.height, 8.0),
-        math.max(b.boundingBox.height, 8.0),
-      );
-      if ((a.boundingBox.center.dy - b.boundingBox.center.dy).abs() <=
-          minHeight * 0.45) {
+      if (_isSameVisualRow(
+        a.boundingBox,
+        b.boundingBox,
+        medianLineHeight: medianLineHeight,
+      )) {
         return a.boundingBox.left.compareTo(b.boundingBox.left);
       }
       return a.boundingBox.center.dy.compareTo(b.boundingBox.center.dy);
     });
 
-  // Merge margin-aligned fragments on the same visual row (e.g. `(a)` in left
-  // margin + `The Savior is waiting` to its right) before computing row gaps.
+  // Merge margin-aligned fragments on the same visual row (e.g. `26.`, `(a)` in
+  // left margin + lyric text to its right) before computing row gaps.
   final List<OcrLayoutLine> visualRows = <OcrLayoutLine>[];
   for (final OcrLayoutLine line in sorted) {
     if (visualRows.isEmpty) {
@@ -60,7 +65,11 @@ String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
       continue;
     }
     final OcrLayoutLine prev = visualRows.last;
-    if (_isSameVisualRow(prev.boundingBox, line.boundingBox)) {
+    if (_isSameVisualRow(
+      prev.boundingBox,
+      line.boundingBox,
+      medianLineHeight: medianLineHeight,
+    )) {
       final Rect mergedBox = prev.boundingBox.expandToInclude(line.boundingBox);
       final String mergedText = prev.boundingBox.left <= line.boundingBox.left
           ? '${prev.text.trim()} ${line.text.trim()}'
@@ -78,7 +87,7 @@ String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
     return visualRows.first.text.trim();
   }
 
-  final double medianLineHeight = _median(
+  final double rowMedianHeight = _median(
     visualRows
         .map((OcrLayoutLine row) => math.max(row.boundingBox.height, 8.0))
         .toList(growable: false),
@@ -99,12 +108,12 @@ String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
   // Use the ~40th percentile of consecutive centerY pitches so wider stanza
   // gaps do not inflate the page's baseline line-to-line pitch.
   final double normalPitch = pitches.isEmpty
-      ? medianLineHeight * 1.2
+      ? rowMedianHeight * 1.2
       : _lowerPercentile(pitches, 0.4);
   final double normalGap = _median(gaps);
   final double minVisibleBlankGap = math.max(
     normalGap * 1.5,
-    medianLineHeight * 0.65,
+    rowMedianHeight * 0.65,
   );
 
   final StringBuffer buffer = StringBuffer()
@@ -127,16 +136,26 @@ String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
   return buffer.toString();
 }
 
-bool _isSameVisualRow(Rect a, Rect b) {
+bool _isSameVisualRow(Rect a, Rect b, {double? medianLineHeight}) {
   final double minHeight = math.min(
     math.max(a.height, 8.0),
     math.max(b.height, 8.0),
   );
+  final double effectiveHeight = medianLineHeight == null
+      ? minHeight
+      : math.max(minHeight, medianLineHeight);
   final double overlapTop = math.max(a.top, b.top);
   final double overlapBottom = math.min(a.bottom, b.bottom);
   final double overlap = overlapBottom - overlapTop;
-  return overlap >= minHeight * 0.45 ||
-      (a.center.dy - b.center.dy).abs() <= minHeight * 0.45;
+  if (overlap >= minHeight * 0.45) {
+    return true;
+  }
+  final double horizontalOverlap =
+      math.min(a.right, b.right) - math.max(a.left, b.left);
+  final double minWidth = math.min(math.max(a.width, 1.0), math.max(b.width, 1.0));
+  final bool sideBySide = horizontalOverlap <= minWidth * 0.35;
+  return sideBySide &&
+      (a.center.dy - b.center.dy).abs() <= effectiveHeight * 0.65;
 }
 
 double _lowerPercentile(List<double> values, double percentile) {
@@ -168,8 +187,11 @@ double _median(List<double> values) {
 
 final RegExp _multiWhitespace = RegExp(r'[ \t]+');
 final RegExp _strayArtifactLine = RegExp(r'^[\|\•\·\~\`\_\=\*\-\—]+$');
-final RegExp _standalonePageNumber = RegExp(r'^\d{1,3}$');
-final RegExp _titleNumberPrefix = RegExp(r'^\d{1,4}[.\-:\s]+(.+)$');
+final RegExp _standalonePageNumber = RegExp(r'^\d{1,4}$');
+final RegExp _standaloneHeaderNumber = RegExp(r'^#?(\d{1,4})[.\-:–—]?$');
+final RegExp _numberedHeaderPattern = RegExp(
+  r'^#?(\d{1,4})(?:\s*[.:\-–—]\s*|\s+)(.+)$',
+);
 
 // Chorus / Refrain markers (standalone or inline):
 // Ch:, Ch., Ch -, Ch <text>, Chorus:, Chorus, (Chorus), (Ch), Ref:, Refrain:, (Refrain)
@@ -307,10 +329,13 @@ String _formatSectionName(String raw) {
 }
 
 /// Cleans raw OCR output into verse blocks compatible with `parseHymnVerses`
-/// and optionally extracts a clean title suggestion.
+/// and automatically extracts hymn number, page number, title, and subtitle.
 HymnOcrResult formatRecognizedHymnText(String rawText) {
-  final List<String> cleanedLines = _cleanRawLines(rawText);
-  if (cleanedLines.isEmpty) {
+  final List<String> workingLines = _cleanRawLines(
+    rawText,
+    stripPageNumbers: false,
+  );
+  if (workingLines.isEmpty) {
     return HymnOcrResult.error(
       status: HymnOcrStatus.emptyText,
       rawText: rawText,
@@ -318,14 +343,48 @@ HymnOcrResult formatRecognizedHymnText(String rawText) {
     );
   }
 
-  final List<List<String>> rawBlocks = _splitIntoBlocks(cleanedLines);
-  String? suggestedTitle;
-
-  if (rawBlocks.length >= 2 && _looksLikeStandaloneTitle(rawBlocks.first)) {
-    final List<String> titleBlock = rawBlocks.removeAt(0);
-    suggestedTitle = _cleanTitleCandidate(titleBlock.first);
+  // 1. Extract trailing standalone footer page number (e.g. `304`), keeping it
+  // out of the lyric verses so it never becomes a trailing `Verse N` card.
+  String suggestedPageNumber = '';
+  final int lastNonEmptyIndex = workingLines.lastIndexWhere(
+    (String line) => line.isNotEmpty,
+  );
+  if (lastNonEmptyIndex > 0 &&
+      _standalonePageNumber.hasMatch(workingLines[lastNonEmptyIndex])) {
+    suggestedPageNumber = workingLines[lastNonEmptyIndex];
+    workingLines.removeRange(lastNonEmptyIndex, workingLines.length);
+    while (workingLines.isNotEmpty && workingLines.last.isEmpty) {
+      workingLines.removeLast();
+    }
   }
 
+  if (workingLines.every(
+    (String line) => line.isEmpty || _standalonePageNumber.hasMatch(line),
+  )) {
+    return HymnOcrResult.error(
+      status: HymnOcrStatus.emptyText,
+      rawText: rawText,
+      errorMessage: 'No readable lyrics were detected in that image.',
+    );
+  }
+
+  // 2. Extract top hymn number, title, and any subtitle/tune lines appearing
+  // between the numbered title and the first explicit section marker.
+  final _ExtractedHeaderMetadata header = _extractTopHeaderMetadata(
+    workingLines,
+  );
+  final List<String> bodyLines = _removeMidBodyPageNumbers(
+    header.remainingLines,
+  );
+  if (bodyLines.isEmpty) {
+    return HymnOcrResult.error(
+      status: HymnOcrStatus.emptyText,
+      rawText: rawText,
+      errorMessage: 'No readable lyrics were detected in that image.',
+    );
+  }
+
+  final List<List<String>> rawBlocks = _splitIntoBlocks(bodyLines);
   final List<HymnVerse> sections = _buildSectionsFromBlocks(rawBlocks);
   if (sections.isEmpty) {
     return HymnOcrResult.error(
@@ -345,7 +404,10 @@ HymnOcrResult formatRecognizedHymnText(String rawText) {
   return HymnOcrResult.success(
     rawText: rawText,
     formattedVersesText: formattedVersesText,
-    suggestedTitle: suggestedTitle,
+    suggestedNumber: header.suggestedNumber,
+    suggestedPageNumber: suggestedPageNumber,
+    suggestedTitle: header.suggestedTitle,
+    suggestedAuthorOrTune: header.suggestedAuthorOrTune,
   );
 }
 
@@ -498,30 +560,228 @@ List<HymnVerse> _buildSectionsFromBlocks(List<List<String>> blocks) {
   return sections;
 }
 
-bool _looksLikeStandaloneTitle(List<String> block) {
-  if (block.length != 1) {
+List<String> _removeMidBodyPageNumbers(List<String> lines) {
+  final List<String> filtered = <String>[];
+  for (final String line in lines) {
+    if (line.isEmpty) {
+      if (filtered.isNotEmpty && filtered.last.isNotEmpty) {
+        filtered.add('');
+      }
+      continue;
+    }
+    if (_standalonePageNumber.hasMatch(line)) {
+      continue;
+    }
+    filtered.add(line);
+  }
+  while (filtered.isNotEmpty && filtered.last.isEmpty) {
+    filtered.removeLast();
+  }
+  return filtered;
+}
+
+@immutable
+final class _ExtractedHeaderMetadata {
+  const _ExtractedHeaderMetadata({
+    required this.suggestedNumber,
+    required this.suggestedTitle,
+    required this.suggestedAuthorOrTune,
+    required this.remainingLines,
+  });
+
+  final String suggestedNumber;
+  final String suggestedTitle;
+  final String suggestedAuthorOrTune;
+  final List<String> remainingLines;
+}
+
+_ExtractedHeaderMetadata _extractTopHeaderMetadata(List<String> lines) {
+  final List<String> remaining = List<String>.of(lines);
+  while (remaining.isNotEmpty && remaining.first.isEmpty) {
+    remaining.removeAt(0);
+  }
+  if (remaining.isEmpty) {
+    return _ExtractedHeaderMetadata(
+      suggestedNumber: '',
+      suggestedTitle: '',
+      suggestedAuthorOrTune: '',
+      remainingLines: remaining,
+    );
+  }
+
+  String suggestedNumber = '';
+  String suggestedTitle = '';
+  String suggestedAuthorOrTune = '';
+
+  final String firstLine = remaining.first;
+  final bool hasNonNumericSectionMarkerLater = remaining
+      .skip(1)
+      .any((String line) => _isExplicitSectionMarker(line, allowNumbered: true));
+
+  // Case A: Split header where line 1 is standalone `26.` or `26` and line 2 is title.
+  final RegExpMatch? standaloneNumMatch = _standaloneHeaderNumber.firstMatch(
+    firstLine,
+  );
+  if (standaloneNumMatch != null) {
+    final int? parsedNum = int.tryParse(standaloneNumMatch.group(1)!);
+    int nextIdx = 1;
+    while (nextIdx < remaining.length && remaining[nextIdx].isEmpty) {
+      nextIdx++;
+    }
+    if (nextIdx < remaining.length) {
+      final String candidateTitle = remaining[nextIdx];
+      final bool nextIsMarker = _matchSectionMarker(candidateTitle) != null;
+      final bool looksLikeHeaderNumber =
+          parsedNum != null &&
+          (parsedNum > 1 ||
+              hasNonNumericSectionMarkerLater ||
+              _isAllCapsText(candidateTitle));
+      if (!nextIsMarker &&
+          looksLikeHeaderNumber &&
+          _looksLikeTitleText(candidateTitle)) {
+        suggestedNumber = standaloneNumMatch.group(1)!;
+        suggestedTitle = _formatTitleCasing(candidateTitle);
+        remaining.removeRange(0, nextIdx + 1);
+      }
+    }
+  }
+
+  // Case B: Combined header line such as `26. SO THIS IS CHRISTMAS` or `104. Be Thou My Vision`.
+  if (suggestedTitle.isEmpty) {
+    final RegExpMatch? numberedTitleMatch = _numberedHeaderPattern.firstMatch(
+      firstLine,
+    );
+    if (numberedTitleMatch != null) {
+      final String numStr = numberedTitleMatch.group(1)!;
+      final int? parsedNum = int.tryParse(numStr);
+      final String candidateTitle = numberedTitleMatch.group(2)!.trim();
+      final bool hasBlankAfterLine0 =
+          remaining.length >= 2 && remaining[1].isEmpty;
+      final bool hasExplicitNonNumberMarker = remaining
+          .skip(1)
+          .any(
+            (String line) =>
+                _isExplicitSectionMarker(line, allowNumbered: false),
+          );
+      final bool hasNumberedVerseAfter = remaining
+          .skip(1)
+          .any((String line) => _numberedVersePattern.hasMatch(line));
+
+      final bool qualifiesAsHeader =
+          _looksLikeTitleText(candidateTitle) &&
+          ((parsedNum != null && parsedNum > 1) ||
+              _isAllCapsText(candidateTitle) ||
+              hasBlankAfterLine0 ||
+              hasExplicitNonNumberMarker ||
+              hasNumberedVerseAfter);
+
+      if (qualifiesAsHeader && remaining.length >= 2) {
+        suggestedNumber = numStr;
+        suggestedTitle = _formatTitleCasing(candidateTitle);
+        remaining.removeAt(0);
+      }
+    }
+  }
+
+  // Case C: Unnumbered standalone title block (single short line followed by a blank line).
+  if (suggestedTitle.isEmpty && remaining.length >= 3) {
+    if (remaining[1].isEmpty &&
+        _matchSectionMarker(firstLine) == null &&
+        _looksLikeTitleText(firstLine)) {
+      suggestedTitle = _formatTitleCasing(firstLine);
+      remaining.removeAt(0);
+    }
+  }
+
+  while (remaining.isNotEmpty && remaining.first.isEmpty) {
+    remaining.removeAt(0);
+  }
+
+  // Case D: Unlabeled subtitle / author / tune line(s) sitting between the
+  // extracted header and the first explicit section marker (`(a)`, `Ch:`, `1.`, `Verse 1:`).
+  if (suggestedTitle.isNotEmpty || suggestedNumber.isNotEmpty) {
+    final int firstExplicitMarkerIdx = remaining.indexWhere(
+      (String line) => _isExplicitSectionMarker(line, allowNumbered: true),
+    );
+    if (firstExplicitMarkerIdx > 0) {
+      final List<String> subtitleLines = remaining
+          .sublist(0, firstExplicitMarkerIdx)
+          .where((String line) => line.isNotEmpty)
+          .toList(growable: false);
+      if (subtitleLines.isNotEmpty && subtitleLines.length <= 3) {
+        suggestedAuthorOrTune = subtitleLines.join(' · ');
+        remaining.removeRange(0, firstExplicitMarkerIdx);
+      }
+    }
+  }
+
+  while (remaining.isNotEmpty && remaining.first.isEmpty) {
+    remaining.removeAt(0);
+  }
+
+  return _ExtractedHeaderMetadata(
+    suggestedNumber: suggestedNumber,
+    suggestedTitle: suggestedTitle,
+    suggestedAuthorOrTune: suggestedAuthorOrTune,
+    remainingLines: remaining,
+  );
+}
+
+bool _isExplicitSectionMarker(String line, {required bool allowNumbered}) {
+  if (line.trim().isEmpty) {
     return false;
   }
-  final String line = block.first;
-  if (line.length < 3 || line.length > 48) {
+  final _MatchedSectionMarker? marker = _matchSectionMarker(line);
+  if (marker == null) {
     return false;
   }
-  if (_matchSectionMarker(line) != null) {
-    return false;
-  }
-  if (line.endsWith(',') || line.endsWith(';')) {
+  if (!allowNumbered && _numberedVersePattern.hasMatch(line.trim())) {
     return false;
   }
   return true;
 }
 
-String _cleanTitleCandidate(String line) {
-  final RegExpMatch? match = _titleNumberPrefix.firstMatch(line);
-  if (match != null) {
-    final String candidate = match.group(1)!.trim();
-    if (candidate.length >= 3) {
-      return candidate;
-    }
+bool _looksLikeTitleText(String line) {
+  final String trimmed = line.trim();
+  if (trimmed.length < 3 || trimmed.length > 64) {
+    return false;
   }
-  return line.trim();
+  if (!RegExp(r'[A-Za-z]').hasMatch(trimmed)) {
+    return false;
+  }
+  if (trimmed.endsWith(',') || trimmed.endsWith(';')) {
+    return false;
+  }
+  return true;
+}
+
+bool _isAllCapsText(String text) {
+  final String letters = text.replaceAll(RegExp(r'[^A-Za-z]'), '');
+  if (letters.length < 2) {
+    return false;
+  }
+  return letters == letters.toUpperCase() && letters != letters.toLowerCase();
+}
+
+String _formatTitleCasing(String rawTitle) {
+  final String trimmed = rawTitle.trim();
+  if (!_isAllCapsText(trimmed)) {
+    return trimmed;
+  }
+  return trimmed
+      .split(RegExp(r'\s+'))
+      .map((String word) {
+        if (word.isEmpty) {
+          return word;
+        }
+        final int firstLetter = word.indexOf(RegExp(r'[A-Za-z]'));
+        if (firstLetter == -1) {
+          return word;
+        }
+        final String prefix = word.substring(0, firstLetter);
+        final String upperChar = word[firstLetter].toUpperCase();
+        final String rest = word.substring(firstLetter + 1).toLowerCase();
+        return '$prefix$upperChar$rest';
+      })
+      .join(' ');
 }

@@ -20,7 +20,10 @@ enum HymnOcrStatus {
   failure,
 }
 
-/// Strictly typed immutable result returned by [HymnOcrService.scanFromSource].
+/// Strictly typed immutable result returned by `HymnOcrService.scanFromSource`.
+typedef OcrRecognitionResult = HymnOcrResult;
+
+/// Strictly typed immutable result returned by `HymnOcrService.scanFromSource`.
 @immutable
 final class HymnOcrResult {
   /// Creates an immutable [HymnOcrResult].
@@ -28,7 +31,10 @@ final class HymnOcrResult {
     required this.status,
     required this.rawText,
     required this.formattedVersesText,
-    this.suggestedTitle,
+    this.suggestedNumber = '',
+    this.suggestedPageNumber = '',
+    this.suggestedTitle = '',
+    this.suggestedAuthorOrTune = '',
     this.errorMessage,
   });
 
@@ -36,7 +42,10 @@ final class HymnOcrResult {
   const HymnOcrResult.success({
     required this.rawText,
     required this.formattedVersesText,
-    this.suggestedTitle,
+    this.suggestedNumber = '',
+    this.suggestedPageNumber = '',
+    this.suggestedTitle = '',
+    this.suggestedAuthorOrTune = '',
   }) : status = HymnOcrStatus.success,
        errorMessage = null;
 
@@ -46,7 +55,10 @@ final class HymnOcrResult {
     required this.errorMessage,
     this.rawText = '',
   }) : formattedVersesText = '',
-       suggestedTitle = null;
+       suggestedNumber = '',
+       suggestedPageNumber = '',
+       suggestedTitle = '',
+       suggestedAuthorOrTune = '';
 
   /// Result status.
   final HymnOcrStatus status;
@@ -57,8 +69,20 @@ final class HymnOcrResult {
   /// Cleaned verse blocks formatted for `HymnEditorScreen` / `parseHymnVerses`.
   final String formattedVersesText;
 
-  /// Optional title candidate inferred from a standalone short header line.
-  final String? suggestedTitle;
+  /// Alias for [formattedVersesText].
+  String get formattedLyrics => formattedVersesText;
+
+  /// Optional hymn number extracted from a numbered top header line (e.g. `26`).
+  final String suggestedNumber;
+
+  /// Optional page number extracted from a trailing bottom page footer (e.g. `304`).
+  final String suggestedPageNumber;
+
+  /// Optional title candidate inferred from the top header (Title Cased if ALL-CAPS).
+  final String suggestedTitle;
+
+  /// Optional subtitle, alternate title, or author/tune line between header and first verse.
+  final String suggestedAuthorOrTune;
 
   /// User-facing error message when [status] is not [HymnOcrStatus.success].
   final String? errorMessage;
