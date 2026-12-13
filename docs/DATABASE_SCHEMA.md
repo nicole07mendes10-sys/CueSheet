@@ -58,7 +58,13 @@ Per-hymn reference audio clips (`HymnAudioTrack`).
 | `label` | `text` | `NOT NULL` | e.g. `Full Choir`, `Soprano`, `Alto`, `Tenor`, `Bass` |
 | `file_name_or_url` | `text` | `NOT NULL` | Local filename or Storage object path |
 | `duration_label` | `text` | `NOT NULL` | Formatted duration (`3:18`) |
+| `scope` | `text` | `NOT NULL CHECK (scope IN ('localOnly', 'choirShared')) DEFAULT 'localOnly'` | `AudioTrackScope` (`This Device Only` vs. `Everyone in Choir`) |
+| `sync_status` | `text` | `NOT NULL CHECK (sync_status IN ('localOnly', 'pendingSync', 'synced')) DEFAULT 'localOnly'` | `AudioSyncStatus` |
+| `local_file_path` | `text` | `NULL` | App-managed path under `<documents>/audio/` |
+| `remote_url` | `text` | `NULL` | Remote audio URL once synced in Stage 4 |
+| `file_size_bytes` | `integer` | `NULL CHECK (file_size_bytes <= 10485760)` | Enforces 10 MB per-track lightweight cap |
 
+> **Local JSON Storage (Stage 3):** Offline persistence stores `Hymn` (including nested `verses` and `audioTracks`) and `ServiceSetlist` arrays in `cuesheet_hymns.json` and `cuesheet_setlists.json` inside `getApplicationDocumentsDirectory()`, falling back cleanly to `sampleHymns` / `sampleSetlists` on first launch or JSON corruption.
 > **Database-Level Max 5 Enforcement:** `UNIQUE (hymn_id, slot_index)` with `CHECK (slot_index BETWEEN 1 AND 5)` plus an optional `BEFORE INSERT` trigger checking `COUNT(*) < 5` guarantees the `Hymn.maxAudioTracks = 5` invariant at both the Dart domain/controller layer and the database layer.
 
 ### `setlists` (Stage 2 & Stage 4)

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/hymnbook/application/hymnbook_controller.dart';
@@ -39,6 +41,13 @@ class _AppShellState extends State<AppShell> {
     'Hymnbook',
     'Setlists',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_hymnbookController.load());
+    unawaited(_setlistController.load());
+  }
 
   @override
   void dispose() {

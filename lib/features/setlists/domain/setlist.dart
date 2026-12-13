@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/constants/json_parsing.dart';
+
 /// Liturgical or rehearsal slot assigned to a hymn inside a [ServiceSetlist].
 enum LiturgicalSlot {
   entrance('Entrance'),
@@ -15,6 +17,16 @@ enum LiturgicalSlot {
 
   /// Display label rendered in setlist badges and cue bars.
   final String label;
+
+  /// Resolves a [LiturgicalSlot] from its serialized [name].
+  static LiturgicalSlot fromName(String name) {
+    for (final LiturgicalSlot value in LiturgicalSlot.values) {
+      if (value.name == name) {
+        return value;
+      }
+    }
+    return LiturgicalSlot.entrance;
+  }
 }
 
 /// An ordered hymn cue within a [ServiceSetlist].
@@ -28,6 +40,18 @@ final class SetlistEntry {
     this.choirNote,
   });
 
+  /// Reconstructs a [SetlistEntry] from strictly typed JSON.
+  factory SetlistEntry.fromJson(Map<String, Object?> json) {
+    return SetlistEntry(
+      id: JsonParsing.readRequiredString(json, 'id'),
+      hymnId: JsonParsing.readRequiredString(json, 'hymnId'),
+      slot: LiturgicalSlot.fromName(
+        JsonParsing.readRequiredString(json, 'slot'),
+      ),
+      choirNote: JsonParsing.readOptionalString(json, 'choirNote'),
+    );
+  }
+
   /// Unique identifier for this entry inside its setlist.
   final String id;
 
@@ -39,6 +63,16 @@ final class SetlistEntry {
 
   /// Optional performance or rehearsal cue (e.g. `Capo 2 · Repeat chorus twice`).
   final String? choirNote;
+
+  /// Serializes this entry into a strictly typed JSON map.
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'hymnId': hymnId,
+      'slot': slot.name,
+      if (choirNote != null) 'choirNote': choirNote,
+    };
+  }
 
   /// Returns a copy of this entry with updated fields.
   SetlistEntry copyWith({
@@ -69,6 +103,24 @@ final class ServiceSetlist {
     List<SetlistEntry> entries = const <SetlistEntry>[],
   }) : entries = List<SetlistEntry>.unmodifiable(entries);
 
+  /// Reconstructs a [ServiceSetlist] from strictly typed JSON.
+  factory ServiceSetlist.fromJson(Map<String, Object?> json) {
+    final Object? rawEntries = json['entries'];
+    final List<SetlistEntry> parsedEntries = rawEntries == null
+        ? const <SetlistEntry>[]
+        : JsonParsing.readObjectMapList(rawEntries, 'ServiceSetlist.entries')
+              .map(SetlistEntry.fromJson)
+              .toList(growable: false);
+
+    return ServiceSetlist(
+      id: JsonParsing.readRequiredString(json, 'id'),
+      title: JsonParsing.readRequiredString(json, 'title'),
+      serviceDate: JsonParsing.readRequiredString(json, 'serviceDate'),
+      subtitle: JsonParsing.readOptionalString(json, 'subtitle') ?? '',
+      entries: parsedEntries,
+    );
+  }
+
   /// Unique setlist identifier.
   final String id;
 
@@ -83,6 +135,17 @@ final class ServiceSetlist {
 
   /// Ordered list of hymn cues in this setlist.
   final List<SetlistEntry> entries;
+
+  /// Serializes this setlist into a strictly typed JSON map.
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'title': title,
+      'serviceDate': serviceDate,
+      'subtitle': subtitle,
+      'entries': entries.map((SetlistEntry entry) => entry.toJson()).toList(),
+    };
+  }
 
   /// Returns a copy of this setlist with updated fields.
   ServiceSetlist copyWith({

@@ -1,18 +1,38 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/sample_setlists.dart';
+import '../data/setlist_repository.dart';
 import '../domain/setlist.dart';
 
-/// Strictly typed live state controller managing CueSheet's Mass and rehearsal setlists.
+/// Strictly typed live state controller managing CueSheet's Mass and rehearsal
+/// setlists, backed by [SetlistRepository].
 class SetlistController extends ChangeNotifier {
-  /// Creates a [SetlistController] seeded with [initialSetlists] (or [sampleSetlists]).
-  SetlistController({List<ServiceSetlist>? initialSetlists})
-    : _setlists = List<ServiceSetlist>.of(initialSetlists ?? sampleSetlists);
+  /// Creates a [SetlistController] seeded with [initialSetlists] (or [sampleSetlists])
+  /// and persisting changes through [repository].
+  SetlistController({
+    List<ServiceSetlist>? initialSetlists,
+    SetlistRepository? repository,
+  }) : _setlists = List<ServiceSetlist>.of(initialSetlists ?? sampleSetlists),
+       _repository = repository ?? LocalJsonSetlistRepository();
 
   final List<ServiceSetlist> _setlists;
+  final SetlistRepository _repository;
+  Future<void> _pendingSave = Future<void>.value();
 
   /// Unmodifiable view of all configured setlists.
   List<ServiceSetlist> get setlists => List<ServiceSetlist>.unmodifiable(_setlists);
+
+  /// Waits for any in-flight persistence write to finish (useful in tests).
+  Future<void> flush() => _pendingSave;
+
+  /// Loads persisted setlists from [_repository] and notifies listeners.
+  Future<void> load() async {
+    final List<ServiceSetlist> loaded = await _repository.loadAll();
+    _setlists
+      ..clear()
+      ..addAll(loaded);
+    notifyListeners();
+  }
 
   /// Returns the setlist matching [setlistId], or `null` if not found.
   ServiceSetlist? findById(String setlistId) {
@@ -24,7 +44,7 @@ class SetlistController extends ChangeNotifier {
     return null;
   }
 
-  /// Creates a new [ServiceSetlist] and notifies listeners.
+  /// Creates a new [ServiceSetlist], persists, and notifies listeners.
   ServiceSetlist createSetlist({
     required String title,
     required String serviceDate,
@@ -38,20 +58,22 @@ class SetlistController extends ChangeNotifier {
       entries: const <SetlistEntry>[],
     );
     _setlists.insert(0, created);
+    _enqueueSave();
     notifyListeners();
     return created;
   }
 
-  /// Removes the setlist matching [setlistId] and notifies listeners.
+  /// Removes the setlist matching [setlistId], persists, and notifies listeners.
   void deleteSetlist(String setlistId) {
     final int previousLength = _setlists.length;
     _setlists.removeWhere((ServiceSetlist item) => item.id == setlistId);
     if (_setlists.length != previousLength) {
+      _enqueueSave();
       notifyListeners();
     }
   }
 
-  /// Appends [entry] to the setlist matching [setlistId].
+  /// Appends [entry] to the setlist matching [setlistId] and persists.
   void addEntry(String setlistId, SetlistEntry entry) {
     final int index = _setlists.indexWhere(
       (ServiceSetlist item) => item.id == setlistId,
@@ -63,10 +85,12 @@ class SetlistController extends ChangeNotifier {
     _setlists[index] = current.copyWith(
       entries: <SetlistEntry>[...current.entries, entry],
     );
+    _enqueueSave();
     notifyListeners();
   }
 
-  /// Removes the entry matching [entryId] from the setlist matching [setlistId].
+  /// Removes the entry matching [entryId] from the setlist matching [setlistId]
+  /// and persists.
   void removeEntry(String setlistId, String entryId) {
     final int index = _setlists.indexWhere(
       (ServiceSetlist item) => item.id == setlistId,
@@ -82,6 +106,7 @@ class SetlistController extends ChangeNotifier {
       return;
     }
     _setlists[index] = current.copyWith(entries: nextEntries);
+    _enqueueSave();
     notifyListeners();
   }
 
@@ -107,6 +132,12 @@ class SetlistController extends ChangeNotifier {
     final SetlistEntry moved = mutable.removeAt(oldIndex);
     mutable.insert(newIndex, moved);
     _setlists[setlistIndex] = current.copyWith(entries: mutable);
+    _enqueueSave();
     notifyListeners();
+  }
+
+  void _enqueueSave() {
+    final List<ServiceSetlist> snapshot = List<ServiceSetlist>.of(_setlists);
+    _pendingSave = _pendingSave.then((_) => _repository.saveAll(snapshot));
   }
 }

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/constants/json_parsing.dart';
+
 /// Liturgical or service category for organizing hymns.
 enum HymnCategory {
   entrance('Entrance'),
@@ -12,18 +14,102 @@ enum HymnCategory {
 
   /// Human-readable category label displayed in filters and badges.
   final String label;
+
+  /// Resolves a [HymnCategory] from its serialized [name].
+  static HymnCategory fromName(String name) {
+    for (final HymnCategory value in HymnCategory.values) {
+      if (value.name == name) {
+        return value;
+      }
+    }
+    return HymnCategory.general;
+  }
+}
+
+/// Destination visibility selected when attaching a reference audio clip.
+enum AudioTrackScope {
+  localOnly(
+    'This Device Only',
+    'Saved only on your phone; not shared with the choir.',
+  ),
+  choirShared(
+    'Everyone in Choir',
+    'Shared with the choir group (queued as Pending sync until cloud sync is added in Stage 4).',
+  );
+
+  const AudioTrackScope(this.title, this.description);
+
+  /// Short title shown in selection controls.
+  final String title;
+
+  /// Explanatory helper text shown in the upload sheet.
+  final String description;
+
+  /// Resolves an [AudioTrackScope] from its serialized [name].
+  static AudioTrackScope fromName(String? name) {
+    for (final AudioTrackScope value in AudioTrackScope.values) {
+      if (value.name == name) {
+        return value;
+      }
+    }
+    return AudioTrackScope.localOnly;
+  }
+}
+
+/// Sync state for an attached [HymnAudioTrack].
+enum AudioSyncStatus {
+  localOnly,
+  pendingSync,
+  synced;
+
+  /// Resolves an [AudioSyncStatus] from its serialized [name].
+  static AudioSyncStatus fromName(String? name) {
+    for (final AudioSyncStatus value in AudioSyncStatus.values) {
+      if (value.name == name) {
+        return value;
+      }
+    }
+    return AudioSyncStatus.localOnly;
+  }
 }
 
 /// An attached reference audio clip (e.g. Full Choir or SATB vocal part).
 @immutable
 final class HymnAudioTrack {
+  /// Maximum per-track audio file size (10 MB) to keep choir devices lightweight.
+  static const int maxFileSizeBytes = 10 * 1024 * 1024;
+
   /// Creates an immutable [HymnAudioTrack].
   const HymnAudioTrack({
     required this.id,
     required this.label,
     required this.fileNameOrUrl,
     required this.durationLabel,
+    this.scope = AudioTrackScope.localOnly,
+    this.syncStatus = AudioSyncStatus.localOnly,
+    this.localFilePath,
+    this.remoteUrl,
+    this.fileSizeBytes,
   });
+
+  /// Reconstructs a [HymnAudioTrack] from strictly typed JSON.
+  factory HymnAudioTrack.fromJson(Map<String, Object?> json) {
+    return HymnAudioTrack(
+      id: JsonParsing.readRequiredString(json, 'id'),
+      label: JsonParsing.readRequiredString(json, 'label'),
+      fileNameOrUrl: JsonParsing.readRequiredString(json, 'fileNameOrUrl'),
+      durationLabel: JsonParsing.readRequiredString(json, 'durationLabel'),
+      scope: AudioTrackScope.fromName(
+        JsonParsing.readOptionalString(json, 'scope'),
+      ),
+      syncStatus: AudioSyncStatus.fromName(
+        JsonParsing.readOptionalString(json, 'syncStatus'),
+      ),
+      localFilePath: JsonParsing.readOptionalString(json, 'localFilePath'),
+      remoteUrl: JsonParsing.readOptionalString(json, 'remoteUrl'),
+      fileSizeBytes: JsonParsing.readOptionalInt(json, 'fileSizeBytes'),
+    );
+  }
 
   /// Unique identifier within the hymn's track list.
   final String id;
@@ -31,11 +117,65 @@ final class HymnAudioTrack {
   /// Part or mix name (e.g. `Full Choir`, `Soprano`, `Alto`, `Tenor`, `Bass`).
   final String label;
 
-  /// Local file name or remote stream path.
+  /// Local file name or remote stream label.
   final String fileNameOrUrl;
 
   /// Formatted playback length (e.g. `3:12`).
   final String durationLabel;
+
+  /// Whether this clip stays on device or is queued for choir sharing.
+  final AudioTrackScope scope;
+
+  /// Current synchronization status.
+  final AudioSyncStatus syncStatus;
+
+  /// App-managed path inside the documents `audio/` directory when stored locally.
+  final String? localFilePath;
+
+  /// Remote stream URL when synced in Stage 4.
+  final String? remoteUrl;
+
+  /// File size in bytes when attached from disk.
+  final int? fileSizeBytes;
+
+  /// Whether a playable local file or remote URL is currently attached.
+  bool get isPlayable =>
+      (localFilePath != null && localFilePath!.isNotEmpty) ||
+      (remoteUrl != null && remoteUrl!.isNotEmpty);
+
+  /// Compact formatted size string (e.g. `2.4 MB`), or empty if unknown.
+  String get formattedFileSize =>
+      fileSizeBytes == null ? '' : JsonParsing.formatByteSize(fileSizeBytes!);
+
+  /// User-facing status/scope pill label for this track.
+  String get scopeBadgeLabel {
+    if (!isPlayable) {
+      return 'Sample';
+    }
+    if (scope == AudioTrackScope.localOnly) {
+      return 'On Device';
+    }
+    return switch (syncStatus) {
+      AudioSyncStatus.synced => 'Choir · Synced',
+      AudioSyncStatus.pendingSync => 'Choir · Pending sync',
+      AudioSyncStatus.localOnly => 'On Device',
+    };
+  }
+
+  /// Serializes this track into a strictly typed JSON map.
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'label': label,
+      'fileNameOrUrl': fileNameOrUrl,
+      'durationLabel': durationLabel,
+      'scope': scope.name,
+      'syncStatus': syncStatus.name,
+      if (localFilePath != null) 'localFilePath': localFilePath,
+      if (remoteUrl != null) 'remoteUrl': remoteUrl,
+      if (fileSizeBytes != null) 'fileSizeBytes': fileSizeBytes,
+    };
+  }
 }
 
 /// A single verse, chorus, or bridge section within a [Hymn].
@@ -47,6 +187,15 @@ final class HymnVerse {
     required this.lines,
     this.isChorus = false,
   });
+
+  /// Reconstructs a [HymnVerse] from strictly typed JSON.
+  factory HymnVerse.fromJson(Map<String, Object?> json) {
+    return HymnVerse(
+      label: JsonParsing.readRequiredString(json, 'label'),
+      lines: JsonParsing.readStringList(json, 'lines'),
+      isChorus: JsonParsing.readBool(json, 'isChorus'),
+    );
+  }
 
   /// Section heading such as `Verse 1` or `Chorus`.
   final String label;
@@ -60,6 +209,15 @@ final class HymnVerse {
   /// Returns all lyric lines stripped of inline `[Chord]` markers for search.
   String get plainLyrics =>
       lines.map(stripInlineChords).join(' ').toLowerCase();
+
+  /// Serializes this verse into a strictly typed JSON map.
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'label': label,
+      'lines': lines,
+      'isChorus': isChorus,
+    };
+  }
 }
 
 /// Strictly typed immutable hymn model for CueSheet's hymnbook.
@@ -87,6 +245,37 @@ final class Hymn {
        ),
        verses = List<HymnVerse>.unmodifiable(verses),
        audioTracks = List<HymnAudioTrack>.unmodifiable(audioTracks);
+
+  /// Reconstructs a [Hymn] from strictly typed JSON.
+  factory Hymn.fromJson(Map<String, Object?> json) {
+    final List<Map<String, Object?>> verseMaps = JsonParsing.readObjectMapList(
+      json['verses'],
+      'Hymn.verses',
+    );
+    final Object? rawTracks = json['audioTracks'];
+    final List<HymnAudioTrack> tracks = rawTracks == null
+        ? const <HymnAudioTrack>[]
+        : JsonParsing.readObjectMapList(rawTracks, 'Hymn.audioTracks')
+              .take(maxAudioTracks)
+              .map(HymnAudioTrack.fromJson)
+              .toList(growable: false);
+
+    return Hymn(
+      id: JsonParsing.readRequiredString(json, 'id'),
+      number: JsonParsing.readRequiredInt(json, 'number'),
+      title: JsonParsing.readRequiredString(json, 'title'),
+      authorOrTune: JsonParsing.readRequiredString(json, 'authorOrTune'),
+      musicalKey: JsonParsing.readRequiredString(json, 'musicalKey'),
+      tempoBpm: JsonParsing.readRequiredInt(json, 'tempoBpm'),
+      beats: JsonParsing.readRequiredString(json, 'beats'),
+      counts: JsonParsing.readRequiredString(json, 'counts'),
+      category: HymnCategory.fromName(
+        JsonParsing.readRequiredString(json, 'category'),
+      ),
+      verses: verseMaps.map(HymnVerse.fromJson).toList(growable: false),
+      audioTracks: tracks,
+    );
+  }
 
   /// Unique identifier (e.g. `hymn-104`).
   final String id;
@@ -123,6 +312,36 @@ final class Hymn {
 
   /// Returns `true` when another audio track can still be attached.
   bool get canAddAudioTrack => audioTracks.length < maxAudioTracks;
+
+  /// Total bytes occupied on device by locally saved audio clips for this hymn.
+  int get totalLocalAudioBytes {
+    int total = 0;
+    for (final HymnAudioTrack track in audioTracks) {
+      if (track.localFilePath != null && track.localFilePath!.isNotEmpty) {
+        total += track.fileSizeBytes ?? 0;
+      }
+    }
+    return total;
+  }
+
+  /// Serializes this hymn into a strictly typed JSON map.
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'number': number,
+      'title': title,
+      'authorOrTune': authorOrTune,
+      'musicalKey': musicalKey,
+      'tempoBpm': tempoBpm,
+      'beats': beats,
+      'counts': counts,
+      'category': category.name,
+      'verses': verses.map((HymnVerse verse) => verse.toJson()).toList(),
+      'audioTracks': audioTracks
+          .map((HymnAudioTrack track) => track.toJson())
+          .toList(),
+    };
+  }
 
   /// Returns a copy of this hymn with updated fields.
   Hymn copyWith({

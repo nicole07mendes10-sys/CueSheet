@@ -10,29 +10,30 @@ All environment secrets are injected via `--dart-define` or `.env` (never hardco
 
 ## 2. Hymnbook Repository Contract (`HymnRepository`)
 
+Implemented locally via `LocalJsonHymnRepository` (`cuesheet_hymns.json`) and `InMemoryHymnRepository`, with remote sync planned for Stage 4:
+
 | Method | Signature | Behavior & Guarantees |
 | :--- | :--- | :--- |
-| `fetchAll` | `Future<List<Hymn>> fetchAll()` | Returns cached/local hymns immediately; syncs updates from remote when online. |
-| `upsertHymn` | `Future<Hymn> upsertHymn(Hymn hymn)` | Validates number uniqueness, tempo (`20–260`), and non-empty cues; persists locally and remotely (Admin only). |
-| `deleteHymn` | `Future<void> deleteHymn(String hymnId)` | Removes a hymn if not referenced by protected setlists (Admin only). |
-| `attachAudioTrack` | `Future<HymnAudioTrack> attachAudioTrack(String hymnId, HymnAudioTrackDraft draft)` | Enforces `audioTracks.length < Hymn.maxAudioTracks` (`5`), uploads audio file to storage bucket, and stores track metadata. |
-| `removeAudioTrack` | `Future<void> removeAudioTrack(String hymnId, String trackId)` | Removes track row and deletes orphaned storage object (Admin only). |
+| `loadAll` | `Future<List<Hymn>> loadAll()` | Loads persisted hymns via strictly typed `Hymn.fromJson(Map<String, Object?>)`; falls back to `sampleHymns` if missing or corrupted. |
+| `saveAll` | `Future<void> saveAll(List<Hymn> hymns)` | Atomically writes the full catalog via `Hymn.toJson()` on every add, edit, OCR scan, or audio attach/remove. |
 
-## 3. Audio Storage & Playback Contract (`AudioRepository`, Stage 3–4)
+## 3. Audio Storage & Playback Contracts (Implemented — Stage 3; Remote Upload — Stage 4)
+
+| Service / Method | Signature | Behavior |
+| :--- | :--- | :--- |
+| `HymnAudioPickerService.pickAudioForHymn` | `Future<AudioPickResult?> pickAudioForHymn(String hymnId)` | Uses `file_picker` (`m4a`, `mp3`, `aac`, `ogg`, `wav`), rejects files `> 10 MB` (`HymnAudioTrack.maxFileSizeBytes`), copies valid files to `<documents>/audio/`, probes duration, and returns `null` on cancel. |
+| `HymnAudioPickerService.deleteLocalAudioFile` | `Future<void> deleteLocalAudioFile(String localFilePath)` | Deletes locally copied audio files from disk when a track is removed or an upload sheet is cancelled. |
+| `HymnAudioPlayerService.togglePlayTrack` | `Future<void> togglePlayTrack(HymnAudioTrack track)` | Plays, pauses, or switches one active track at a time via `just_audio` (`AudioPlayer`), tracking `activeTrackId`, `isPlaying`, `isLoading`, `position`, `duration`, and `errorMessage`. |
+| `uploadAudio` (Stage 4) | `Future<String> uploadAudio({required String hymnId, required String trackId, required String localPath})` | Uploads `choirShared` (`pendingSync`) tracks to `<AUDIO_STORAGE_BUCKET>/<hymnId>/<trackId>.<ext>` and updates `syncStatus` to `synced`. |
+
+## 4. Setlists Repository Contract (`SetlistRepository`)
+
+Implemented locally via `LocalJsonSetlistRepository` (`cuesheet_setlists.json`) and `InMemorySetlistRepository`:
 
 | Method | Signature | Behavior |
 | :--- | :--- | :--- |
-| `pickLocalAudioFile` | `Future<PickedAudioFile?> pickLocalAudioFile()` | Uses `file_picker` for `.m4a`, `.mp3`, `.wav` files; returns `null` if cancelled. |
-| `uploadAudio` | `Future<String> uploadAudio({required String hymnId, required String trackId, required String localPath})` | Uploads to `<AUDIO_STORAGE_BUCKET>/<hymnId>/<trackId>.<ext>` and returns storage path/URL. |
-| `resolvePlayableSource` | `Future<AudioSourceRef> resolvePlayableSource(HymnAudioTrack track)` | Prefers local cached file when offline; falls back to signed/public remote URL when online. |
-
-## 4. Setlists Repository Contract (`SetlistRepository`, Stage 2–4)
-
-| Method | Signature | Behavior |
-| :--- | :--- | :--- |
-| `fetchSetlists` | `Future<List<Setlist>> fetchSetlists()` | Loads saved Mass and rehearsal setlists ordered by `serviceDate`. |
-| `saveSetlist` | `Future<Setlist> saveSetlist(Setlist setlist)` | Creates or updates a setlist and its ordered `SetlistEntry` list (Admin only). |
-| `deleteSetlist` | `Future<void> deleteSetlist(String setlistId)` | Deletes a setlist and cascades its entries (Admin only). |
+| `loadAll` | `Future<List<ServiceSetlist>> loadAll()` | Loads persisted setlists via `ServiceSetlist.fromJson(Map<String, Object?>)`; falls back to `sampleSetlists` on first launch or corruption. |
+| `saveAll` | `Future<void> saveAll(List<ServiceSetlist> setlists)` | Persists setlist creation, deletion, entry additions, removals, and drag-reorder updates. |
 
 ## 5. Authentication Contract (`AuthRepository`, Stage 4)
 

@@ -23,6 +23,7 @@ The Setlists feature organizes hymns into ordered liturgical and rehearsal lineu
 ### Files
 - `lib/features/setlists/domain/setlist.dart`
 - `lib/features/setlists/data/sample_setlists.dart`
+- `lib/features/setlists/data/setlist_repository.dart`
 - `lib/features/setlists/application/setlist_controller.dart`
 - `lib/features/setlists/presentation/setlists_screen.dart`
 - `lib/features/setlists/presentation/setlist_detail_screen.dart`
@@ -35,7 +36,7 @@ The Setlists feature organizes hymns into ordered liturgical and rehearsal lineu
 - **`SetlistEntry`** (`@immutable final class`): Holds `id`, `hymnId`, `slot` (`LiturgicalSlot`), and optional `choirNote` (`String?`).
 - **`ServiceSetlist`** (`@immutable final class`): Holds `id`, `title`, `serviceDate`, `subtitle`, and unmodifiable `entries` (`List<SetlistEntry>`).
 - **`sampleSetlists`**: Offline seed setlists (`Sunday 9:00 AM Mass` and `Friday Evening Rehearsal`) referencing `sampleHymns`.
-- **`SetlistController`** (`ChangeNotifier`): Owned by `_AppShellState` alongside `HymnbookController`; exposes `createSetlist`, `deleteSetlist`, `addEntry`, `removeEntry`, `reorderEntry`, and `findById`.
+- **`SetlistController`** (`ChangeNotifier`): Owned by `_AppShellState` alongside `HymnbookController`; loads and persists setlists offline via `SetlistRepository` (`LocalJsonSetlistRepository` -> `cuesheet_setlists.json`, falling back to `sampleSetlists` on first launch or corruption) and exposes `load`, `createSetlist`, `deleteSetlist`, `addEntry`, `removeEntry`, `reorderEntry`, and `findById`.
 
 ## Edge Cases & Error Handling
 

@@ -7,26 +7,31 @@ CueSheet separates shared infrastructure (`lib/core/`) from self-contained domai
 lib/
 ├── main.dart                                   # CueSheetApp (ThemeMode state + MaterialApp)
 ├── core/
-│   ├── constants/                              # (Stage 4) Env config keys, route & app constants
+│   ├── constants/
+│   │   ├── json_parsing.dart                   # Strict Object? JSON decoding & byte-size formatting
+│   │   └── local_json_list_store.dart          # Shared offline JSON list file store (fallback-safe)
 │   ├── navigation/
-│   │   └── app_shell.dart                      # 2-tab NavigationBar, Admin toggle, shared controllers
+│   │   └── app_shell.dart                      # 2-tab NavigationBar, Admin toggle, loads shared controllers
 │   └── theme/
 │       ├── app_colors.dart                     # AppColorPalette, AppColors.light & AppColors.dark
 │       ├── app_typography.dart                 # Asul + Plus Jakarta Sans TextTheme & chordStyle
 │       ├── app_theme.dart                      # AppTheme.lightTheme & AppTheme.darkTheme
 │       └── theme_preview_screen.dart           # Visual token specimen screen
 └── features/
-    ├── hymnbook/                               # (Stage 1 — Implemented)
-    │   ├── domain/hymn.dart                    # Hymn, HymnVerse, HymnAudioTrack, HymnCategory
-    │   ├── data/sample_hymns.dart              # Offline seed catalog (10 choir hymns)
-    │   ├── application/hymnbook_controller.dart# ChangeNotifier managing live hymns & 5-audio cap
+    ├── hymnbook/                               # (Stages 1 & 3 — Implemented)
+    │   ├── domain/                             # Hymn, HymnAudioTrack (10 MB cap), HymnOcrResult
+    │   ├── data/                               # sample_hymns, LocalJsonHymnRepository, MlKitHymnOcrService, HymnAudioService
+    │   ├── application/                        # HymnbookController, hymn_ocr_formatter
     │   └── presentation/
     │       ├── hymnbook_screen.dart            # Search, category chips, compact hymn rows
-    │       ├── hymn_reader_screen.dart         # Metadata, Show Chords, Reference Audios (X / 5)
-    │       ├── hymn_editor_screen.dart         # Admin Create/Edit form (Tempo, Beats, Counts, Chords)
-    │       └── widgets/chord_lyric_line.dart   # Unbreakable word-level chord-over-lyric renderer
-    ├── setlists/                               # (Stage 2 — Planned)
-    ├── audio/                                  # (Stage 3 — Planned: file picking & playback)
+    │       ├── hymn_reader_screen.dart         # Metadata, Show Chords, Reference Audios, Cue bar
+    │       ├── hymn_editor_screen.dart         # Admin Create/Edit + Scan Lyrics from Photo (OCR)
+    │       └── widgets/                        # ChordLyricLine, ReferenceAudiosCard, AddAudioTrackSheet
+    ├── setlists/                               # (Stages 2 & 3 — Implemented)
+    │   ├── domain/setlist.dart                 # ServiceSetlist, SetlistEntry, LiturgicalSlot
+    │   ├── data/                               # sample_setlists, LocalJsonSetlistRepository
+    │   ├── application/setlist_controller.dart # ChangeNotifier managing setlists + persistence
+    │   └── presentation/                       # SetlistsScreen, SetlistDetailScreen, SetlistEntryPickerSheet
     └── auth/                                   # (Stage 4 — Planned: login & Admin/Member roles)
 ```
 

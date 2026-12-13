@@ -4,12 +4,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:cuesheet/features/hymnbook/application/hymn_ocr_formatter.dart';
 import 'package:cuesheet/features/hymnbook/application/hymnbook_controller.dart';
+import 'package:cuesheet/features/hymnbook/data/hymn_audio_service.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_ocr_service.dart';
+import 'package:cuesheet/features/hymnbook/data/hymn_repository.dart';
 import 'package:cuesheet/features/hymnbook/data/sample_hymns.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn_ocr_result.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_editor_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_reader_screen.dart';
+import 'package:cuesheet/features/hymnbook/presentation/hymnbook_screen.dart';
 import 'package:cuesheet/main.dart';
 
 void main() {
@@ -209,10 +212,22 @@ void main() {
   testWidgets(
     'Admin Mode enforces max 5 reference audio clips per hymn',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
-      await tester.pumpAndSettle();
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+      final _TestAudioPickerService fakePicker = _TestAudioPickerService();
 
-      await tester.tap(find.byKey(const Key('admin_mode_toggle')));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HymnbookScreen(
+              controller: controller,
+              isAdminMode: true,
+              audioPickerService: fakePicker,
+            ),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
       // Hymn 104 starts with 2 sample tracks; add 3 more to reach 5 / 5.
@@ -243,7 +258,25 @@ void main() {
         await tester.tap(addAudioButton);
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('confirm_add_audio_button')));
+        await tester.ensureVisible(find.byKey(const Key('scope_local_only')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('scope_local_only')));
+        await tester.pumpAndSettle();
+
+        final Finder chooseFile = find.byKey(
+          const Key('choose_audio_file_button'),
+        );
+        await tester.ensureVisible(chooseFile);
+        await tester.pumpAndSettle();
+        await tester.tap(chooseFile);
+        await tester.pumpAndSettle();
+
+        final Finder confirmAudio = find.byKey(
+          const Key('confirm_add_audio_button'),
+        );
+        await tester.ensureVisible(confirmAudio);
+        await tester.pumpAndSettle();
+        await tester.tap(confirmAudio);
         await tester.pumpAndSettle();
       }
 
@@ -529,4 +562,24 @@ class _FakeHymnOcrService implements HymnOcrService {
     lastSource = source;
     return nextResult;
   }
+}
+
+class _TestAudioPickerService implements HymnAudioPickerService {
+  int _counter = 0;
+
+  @override
+  Future<AudioPickResult?> pickAudioForHymn(String hymnId) async {
+    _counter++;
+    return AudioPickResult.success(
+      PickedAudioClip(
+        fileName: 'clip_$_counter.m4a',
+        localFilePath: '/app/audio/clip_$_counter.m4a',
+        fileSizeBytes: 1024 * 512,
+        durationLabel: '2:15',
+      ),
+    );
+  }
+
+  @override
+  Future<void> deleteLocalAudioFile(String localFilePath) async {}
 }

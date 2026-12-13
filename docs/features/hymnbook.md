@@ -19,9 +19,14 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
    - `HymnEditorScreen` edits metadata (Number, Title, Author/Tune, Category) and the 4 core choir properties (**Tempo (BPM)**, **Beats**, **Counts**, and **Chords** via Musical Key + multi-line `[Chord]` verse markup).
    - **Scan Lyrics from Photo** (`Key('scan_lyrics_button')`) opens a Camera / Gallery bottom sheet, runs offline ML Kit text recognition (`MlKitHymnOcrService` on iOS/Android with `NSCameraUsageDescription` & `NSPhotoLibraryUsageDescription` in `ios/Runner/Info.plist`), formats verses via `formatRecognizedHymnText`, pre-fills empty Title/Lyrics (or prompts **Append to Lyrics** / **Replace Lyrics** for multi-page scans), and leaves everything editable for `[Chord]` markup.
    - Saving validates inputs, updates `HymnbookController`, and reflects changes live in both `HymnReaderScreen` and `HymnbookScreen`.
-4. **Admin Mode: Per-Hymn Reference Audio Slots (`X / 5`)**:
-   - Inside `HymnReaderScreen`, admins can attach up to `Hymn.maxAudioTracks` (`5`) tracks via **Add Audio Track** (`Key('add_audio_track_button')`) and remove tracks via each row's delete button.
-   - Once 5 tracks are attached, the add button disables and shows `"Max 5 audio clips reached"`.
+4. **Admin Mode & Member Playback: Per-Hymn Reference Audios (`X / 5`, Max 10 MB)**:
+   - Inside `HymnReaderScreen`, `ReferenceAudiosCard` displays attached clips, scope badges (`On Device`, `Choir · Pending sync`, or `Sample`), file size, and total local audio storage used by that hymn (e.g., `2.4 MB on device`).
+   - Both Members and Admins can play, pause, and seek playable tracks inline via `JustAudioPlayerService` (one active track at a time, automatically stopped on cue stepping or screen disposal); sample seed placeholders show a gentle SnackBar notice instead of crashing.
+   - When Admin Mode is ON, tapping **Add Audio Track** (`Key('add_audio_track_button')`) opens `AddAudioTrackSheet`:
+     1. **Voice Part / Label** (preset chips `Full Choir`, `Soprano`, `Alto`, `Tenor`, `Bass`, or custom text).
+     2. **Upload Destination** (required choice): **This Device Only** (`localOnly`) or **Everyone in Choir** (`choirShared`, marked `Pending sync` until Stage 4).
+     3. **Choose Audio File** via `file_picker` (`m4a`, `mp3`, `aac`, `ogg`, `wav`), rejecting files over **10 MB** with a compressed `.m4a`/`.mp3` recommendation, copying valid files into `<documents>/audio/`, and deleting unused files from disk if removed or cancelled.
+   - Once 5 tracks are attached, **Add Audio Track** disables and displays `"Max 5 audio clips reached"`.
 
 ## Key Widgets, State, and Data Models
 
@@ -29,6 +34,8 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 - `lib/features/hymnbook/domain/hymn.dart`
 - `lib/features/hymnbook/domain/hymn_ocr_result.dart`
 - `lib/features/hymnbook/data/sample_hymns.dart`
+- `lib/features/hymnbook/data/hymn_repository.dart`
+- `lib/features/hymnbook/data/hymn_audio_service.dart`
 - `lib/features/hymnbook/data/hymn_ocr_service.dart`
 - `lib/features/hymnbook/application/hymnbook_controller.dart`
 - `lib/features/hymnbook/application/hymn_ocr_formatter.dart`
@@ -36,15 +43,20 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 - `lib/features/hymnbook/presentation/hymn_reader_screen.dart`
 - `lib/features/hymnbook/presentation/hymn_editor_screen.dart`
 - `lib/features/hymnbook/presentation/widgets/chord_lyric_line.dart`
+- `lib/features/hymnbook/presentation/widgets/reference_audios_card.dart`
+- `lib/core/constants/json_parsing.dart`
+- `lib/core/constants/local_json_list_store.dart`
 - `lib/core/navigation/app_shell.dart`
 
 ### Data Models & State
-- **`HymnAudioTrack`** (`@immutable final class`): Holds `id`, `label` (e.g., `Full Choir`, `Soprano`), `fileNameOrUrl`, and `durationLabel`.
-- **`HymnVerse`** (`@immutable final class`): Holds `label`, `lines`, `isChorus`, and `plainLyrics`.
-- **`Hymn`** (`@immutable final class`): Holds `id`, `number`, `title`, `authorOrTune`, `musicalKey`, `tempoBpm`, `beats`, `counts`, `category`, `verses`, and `audioTracks` (asserting `audioTracks.length <= Hymn.maxAudioTracks` where `maxAudioTracks = 5`).
+- **`HymnAudioTrack`** (`@immutable final class`): Holds `id`, `label`, `fileNameOrUrl`, `durationLabel`, `scope` (`AudioTrackScope`), `syncStatus` (`AudioSyncStatus`), `localFilePath`, `remoteUrl`, `fileSizeBytes`, `isPlayable`, and `maxFileSizeBytes = 10 MB`, with strict `toJson()` / `fromJson(Map<String, Object?>)`.
+- **`HymnVerse`** (`@immutable final class`): Holds `label`, `lines`, `isChorus`, and `plainLyrics` with strict `toJson()` / `fromJson()`.
+- **`Hymn`** (`@immutable final class`): Holds `id`, `number`, `title`, `authorOrTune`, `musicalKey`, `tempoBpm`, `beats`, `counts`, `category`, `verses`, `audioTracks` (max `5`), and `totalLocalAudioBytes` with strict `toJson()` / `fromJson()`.
+- **`HymnRepository` / `LocalJsonHymnRepository`**: Persists the full hymn catalog to `cuesheet_hymns.json` inside `getApplicationDocumentsDirectory()`, falling back cleanly to `sampleHymns` on first launch or corrupted JSON.
+- **`HymnAudioPickerService` / `HymnAudioPlayerService`**: Handles `.m4a`/`.mp3`/`.aac`/`.ogg`/`.wav` selection, 10 MB cap validation, copying into `<documents>/audio/`, disk cleanup on delete/cancel, and single-track `just_audio` playback.
 - **`HymnOcrResult` / `HymnScanSource` / `HymnOcrStatus`**: Strictly typed OCR result holding `status`, `rawText`, `formattedVersesText`, optional `suggestedTitle`, and `errorMessage`.
 - **`HymnOcrService` / `MlKitHymnOcrService`**: Platform-guarded (`!kIsWeb && (Platform.isIOS || Platform.isAndroid)`) image picker + ML Kit Latin text recognizer abstraction.
-- **`HymnbookController`** (`ChangeNotifier`): Owns the live, number-sorted catalog (`addHymn`, `updateHymn`, `findById`, `addAudioTrack`, `removeAudioTrack`), enforcing the 5-track limit on `addAudioTrack`.
+- **`HymnbookController`** (`ChangeNotifier`): Owns the live, number-sorted catalog (`load`, `addHymn`, `updateHymn`, `findById`, `addAudioTrack`, `removeAudioTrack`), persists mutations through `HymnRepository`, enforces the 5-track limit, and deletes local audio files from disk when tracks are removed.
 - **`AppShell`**: Owns the shared `HymnbookController` instance, 2-tab `NavigationBar` (`Hymnbook`, `Setlists`), and `_isAdminMode` toggle.
 - **`HymnEditorScreen`**: Stateful `Form` supporting create/edit modes, `parseHymnVerses` / `formatHymnVerses` helpers, and `_openScanSourceSheet` OCR workflow.
 
@@ -53,7 +65,8 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 - **OCR Cancellations, Empty Scans, Permissions & Desktop Guard**: Cancelling `ImagePicker` returns `null` silently; empty/noise-only images return `HymnOcrStatus.emptyText` with a `SnackBar`; denied camera/photo permissions map to `HymnOcrStatus.permissionDenied` with Settings guidance; desktop/web platforms return `HymnOcrStatus.unsupportedPlatform` cleanly instead of throwing missing-plugin exceptions.
 - **Multi-Page Hymn Scanning**: When the lyrics box already contains text, `HymnEditorScreen` preserves existing verses and Title, prompting the admin to **Append to Lyrics** or **Replace Lyrics** rather than silently overwriting.
 - **Duplicate or Invalid Hymn Input**: `HymnEditorScreen` rejects blank titles, blank authors/beats/counts/keys, empty lyrics, non-numeric or out-of-range tempos (`< 20` or `> 260` BPM), and duplicate hymn numbers (excluding the currently edited hymn).
-- **Strict 5-Clip Audio Limit**: Both `Hymn` (`assert(audioTracks.length <= 5)`), `HymnbookController.addAudioTrack` (returns `false` when full), and `HymnReaderScreen` (disables button and shows `"Max 5 audio clips reached"`) enforce the per-hymn cap. Removing a track immediately re-enables adding a new clip.
+- **10 MB Lightweight Audio Cap & Disk Cleanup**: `LocalHymnAudioPickerService` rejects audio files exceeding `10 MB`, copies valid clips out of temporary picker folders into persistent `<documents>/audio/`, deletes cancelled/replaced/removed files from disk, and `LocalJsonHymnRepository` recovers from unreadable/corrupted JSON by falling back to `sampleHymns`.
+- **Strict 5-Clip Audio Limit**: Both `Hymn` (`assert(audioTracks.length <= 5)`), `HymnbookController.addAudioTrack` (returns `false` when full), and `ReferenceAudiosCard` (disables button and shows `"Max 5 audio clips reached"`) enforce the per-hymn cap. Removing a track immediately re-enables adding a new clip and deletes its copied local file.
 - **Long Hymn Titles on Mobile**: `HymnbookScreen` uses compact `Asul` sizing (`16px`) and `maxLines: 2` so long titles such as *"All Creatures of Our God and King"* and *"Make Me a Channel of Your Peace"* stay readable on iPhone screens.
 - **Keyboard Dismissal on Mobile**:
   - In `HymnbookScreen`, the search `TextField` unfocuses on search submission (`TextInputAction.search` / `onSubmitted`), on tapping outside (`onTapOutside` + translucent `GestureDetector` over empty header/chip areas), and on list drag (`ScrollViewKeyboardDismissBehavior.onDrag`).

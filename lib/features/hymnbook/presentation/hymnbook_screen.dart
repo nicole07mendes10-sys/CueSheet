@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../setlists/application/setlist_controller.dart';
 import '../application/hymnbook_controller.dart';
+import '../data/hymn_audio_service.dart';
 import '../domain/hymn.dart';
 import 'hymn_editor_screen.dart';
 import 'hymn_reader_screen.dart';
@@ -15,6 +16,8 @@ class HymnbookScreen extends StatefulWidget {
     required this.controller,
     required this.isAdminMode,
     this.setlistController,
+    this.audioPickerService,
+    this.audioPlayerService,
   });
 
   /// Shared live hymnbook controller.
@@ -25,6 +28,12 @@ class HymnbookScreen extends StatefulWidget {
 
   /// Optional shared setlist controller enabling `Add to Setlist` from reader.
   final SetlistController? setlistController;
+
+  /// Optional audio picker override forwarded to [HymnReaderScreen].
+  final HymnAudioPickerService? audioPickerService;
+
+  /// Optional audio player override forwarded to [HymnReaderScreen].
+  final HymnAudioPlayerService? audioPlayerService;
 
   @override
   State<HymnbookScreen> createState() => _HymnbookScreenState();
@@ -71,6 +80,8 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
           controller: widget.controller,
           setlistController: widget.setlistController,
           isAdminMode: widget.isAdminMode,
+          audioPickerService: widget.audioPickerService,
+          audioPlayerService: widget.audioPlayerService,
         ),
       ),
     );

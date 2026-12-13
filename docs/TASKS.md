@@ -30,12 +30,14 @@
 - [x] Wire cross-feature `HymnReaderScreen` `Add to Setlist` action and bottom Next/Prev service cue bar (`X of N · Slot`) plus live `HymnbookController` sync.
 - [x] Add `docs/features/setlists.md`, update indexes, and write unit/widget tests in `test/setlists_test.dart`.
 
-### Stage 3 — Real Audio Upload/Playback & Local Persistence (Planned)
-- [ ] Create `lib/features/audio/` (`domain/`, `application/`, `data/`, `presentation/`).
-- [ ] Wire `file_picker` into `HymnReaderScreen` Admin audio slots so admins select real audio files (`.m4a`, `.mp3`, `.wav`) up to 5 clips per hymn.
-- [ ] Wire `just_audio` playback controls (play/pause, seek scrub, active track highlight, duration display) into each hymn's **Reference Audios** card.
-- [ ] Persist hymns, edits, local audio file references, setlists, and theme mode locally across app restarts.
-- [ ] Add `docs/features/audio.md`, update `docs/features/hymnbook.md`, and write controller/widget tests.
+### Stage 3 — Offline Local Persistence & Storage-Smart Audio Upload/Playback (Done)
+- [x] Add `path_provider`, `file_picker`, and `just_audio` dependencies.
+- [x] Extend `HymnAudioTrack` with `AudioTrackScope` (`localOnly` / `choirShared`), `AudioSyncStatus` (`localOnly` / `pendingSync` / `synced`), `localFilePath`, `remoteUrl`, `fileSizeBytes`, `isPlayable`, and strict `10 MB` cap (`maxFileSizeBytes`).
+- [x] Add strictly typed `toJson()` / `fromJson(Map<String, Object?>)` serialization on `Hymn`, `HymnVerse`, `HymnAudioTrack`, `ServiceSetlist`, and `SetlistEntry` (zero `dynamic`).
+- [x] Implement `LocalJsonHymnRepository` & `LocalJsonSetlistRepository` (via `LocalJsonListStore`) with corrupted-file fallback and startup loading in `AppShell`.
+- [x] Implement `LocalHymnAudioPickerService` (copying valid clips into `<documents>/audio/`, rejecting `> 10 MB`, cleaning up files on delete/cancel) and `JustAudioPlayerService` (single-track play/pause/seek/dispose).
+- [x] Update `HymnReaderScreen` / `ReferenceAudiosCard` / `AddAudioTrackSheet` with voice part presets, required `This Device Only` vs. `Everyone in Choir` scope choice, per-hymn device storage summary, and inline playback controls.
+- [x] Update planning/feature docs and add persistence + audio unit/widget tests in `test/stage3_persistence_audio_test.dart`.
 
 ### Stage 4 — Authentication, Roles & Cloud Sync (Planned)
 - [ ] Create `lib/core/constants/` config loader reading `BACKEND_URL`, `BACKEND_ANON_KEY`, and `AUDIO_STORAGE_BUCKET` via `--dart-define` or `.env`.

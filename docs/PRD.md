@@ -32,11 +32,14 @@ Admins can create new hymns or edit existing hymns (`HymnEditorScreen`) to maint
 4. **Chords (`musicalKey` + `verses`)**: Musical key and multi-line verses using inline `[Chord]` bracket markup (e.g., `[G]Be Thou my [D/F#]Vision`).
 - **Offline Photo-to-Text OCR (`Scan Lyrics from Photo`)**: Admins can photograph a printed hymnal page (Camera) or select an image (Gallery) on iOS/Android to extract and format lyrics offline via on-device ML Kit, append multi-page scans, and add `[Chord]` brackets before saving.
 
-### 4.3 Per-Hymn Reference Audio Slots (Slots Implemented — Stage 1; Real Upload & Playback — Stage 3)
+### 4.3 Per-Hymn Reference Audio Slots, Storage Hygiene & Playback (Implemented — Stage 3; Cloud Sync — Stage 4)
 - Reference audio lives **inside each hymn** (`Reference Audios (X / 5)`) rather than in a standalone bottom navigation tab.
-- Strict cap of **`Hymn.maxAudioTracks = 5`** clips per hymn (e.g., `Full Choir`, `Soprano`, `Alto`, `Tenor`, `Bass`).
-- Admins can add and remove track slots; once 5 clips exist, adding is disabled with `"Max 5 audio clips reached"`.
-- Stage 3 wires real local audio file picking, persistent storage, and inline playback controls into these 5 slots.
+- Strict cap of **`Hymn.maxAudioTracks = 5`** clips per hymn (`Full Choir`, `Soprano`, `Alto`, `Tenor`, `Bass`, or custom) and **`HymnAudioTrack.maxFileSizeBytes = 10 MB`** per track so choir phones stay light on storage.
+- When attaching an audio file (`.m4a`, `.mp3`, `.aac`, `.ogg`, `.wav`), Admins explicitly choose an upload destination:
+  - **This Device Only** (`localOnly`) — saved only on the local phone; not shared with the choir.
+  - **Everyone in Choir** (`choirShared`) — queued as `Pending sync` until Stage 4 cloud sync uploads it.
+- Valid picked files are copied into `<documents>/audio/` and deleted from disk whenever a track is removed; both Members and Admins can play/pause/seek playable tracks inline, while non-playable seed placeholders show a gentle notice.
+- All hymns, OCR-scanned edits, setlists, and attached track metadata persist offline in local JSON files (`cuesheet_hymns.json`, `cuesheet_setlists.json`).
 
 ### 4.4 Mass Setlists (Planned — Stage 2)
 - Hosted under the `Setlists` tab in `AppShell`.
