@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -1684,6 +1685,7 @@ Prone to wander, Lord I feel it.
           matching: find.byType(TextField),
         ),
       );
+      expect(beatsTextField.controller?.text, isEmpty);
       expect(beatsTextField.decoration?.hintText, 'e.g. 077');
       expect(beatsTextField.decoration?.hintText, isNot(contains(',')));
       expect(tempoTextField.decoration?.hintText, 'e.g. 101');
@@ -1763,6 +1765,226 @@ Prone to wander, Lord I feel it.
 
       expect(find.text('D/F#'), findsNothing);
       expect(find.byKey(const Key('transpose_up_button')), findsNothing);
+    },
+  );
+
+  test(
+    'Hymn.fromJson and LocalJsonHymnRepository migrate legacy non-numeric beats cleanly',
+    () async {
+      // 1. Direct Hymn.fromJson strips non-numeric beats (`4/4`) and promotes it to `counts` if legacy.
+      final Map<String, Object?> legacyUserJson = <String, Object?>{
+        'id': 'hymn-user-legacy',
+        'number': 701,
+        'title': 'Legacy User Hymn',
+        'authorOrTune': '',
+        'musicalKey': 'G',
+        'tempoBpm': 80,
+        'beats': '4/4',
+        'counts': '4-beat count-in',
+        'category': 'general',
+        'verses': <Map<String, Object?>>[
+          <String, Object?>{
+            'label': 'Verse 1',
+            'lines': <String>['[G]Praise God'],
+            'isChorus': false,
+          },
+        ],
+      };
+      final Hymn decodedUser = Hymn.fromJson(legacyUserJson);
+      expect(decodedUser.beats, '');
+      expect(decodedUser.hasBeats, isFalse);
+      expect(decodedUser.counts, '4/4');
+
+      // 2. LocalJsonHymnRepository migrates built-in sample hymns with legacy `4/4`
+      // to their numeric beat & pageNumber defaults, while keeping user hymns `''`.
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'cuesheet_legacy_beats_',
+      );
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final Map<String, Object?> legacyBuiltinJson = Map<String, Object?>.of(
+        sampleHymns.first.toJson(),
+      )
+        ..remove('pageNumber')
+        ..['beats'] = '4/4'
+        ..['counts'] = '4-beat count-in';
+
+      final Map<String, Object?> legacyUserCustomCounts = <String, Object?>{
+        ...legacyUserJson,
+        'id': 'hymn-user-2',
+        'beats': '3/4',
+        'counts': '6 Count',
+      };
+
+      final File jsonFile = File('${tempDir.path}/cuesheet_hymns.json');
+      await jsonFile.writeAsString(
+        jsonEncode(<Map<String, Object?>>[
+          legacyBuiltinJson,
+          legacyUserCustomCounts,
+        ]),
+      );
+
+      final LocalJsonHymnRepository repo = LocalJsonHymnRepository(
+        directoryProvider: () async => tempDir,
+      );
+      final List<Hymn> loaded = await repo.loadAll();
+      final Hymn migratedBuiltin = loaded.firstWhere(
+        (Hymn h) => h.id == 'hymn-101',
+      );
+      final Hymn migratedUser = loaded.firstWhere(
+        (Hymn h) => h.id == 'hymn-user-2',
+      );
+
+      expect(migratedBuiltin.beats, '045');
+      expect(migratedBuiltin.pageNumber, '14');
+      expect(migratedBuiltin.counts, '4/4');
+      expect(migratedUser.beats, '');
+      expect(migratedUser.counts, '6 Count');
+
+      // Intentionally clearing beats (`''`) on a built-in hymn stays `''` on reload.
+      await repo.saveAll(<Hymn>[migratedBuiltin.copyWith(beats: '')]);
+      final List<Hymn> reloadedAfterClear = await repo.loadAll();
+      expect(reloadedAfterClear.first.beats, '');
+    },
+  );
+
+  testWidgets(
+    'Legacy in-memory hymn with non-numeric beats never renders 4/4 in HymnReaderScreen or HymnEditorScreen',
+    (WidgetTester tester) async {
+      final Hymn legacyInMemory = sampleHymns.first.copyWith(
+        id: 'hymn-legacy-mem',
+        beats: '4/4',
+      );
+      final HymnbookController controller = HymnbookController(
+        initialHymns: <Hymn>[legacyInMemory],
+        repository: InMemoryHymnRepository(
+          initialHymns: <Hymn>[legacyInMemory],
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnReaderScreen(
+            hymnId: 'hymn-legacy-mem',
+            controller: controller,
+            isAdminMode: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Beat 4/4'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('edit_hymn_button')));
+      await tester.pumpAndSettle();
+
+      final TextField beatsField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_beats_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(beatsField.controller?.text, isEmpty);
+    },
+  );
+
+  test(
+    'Hymn.fromJson splits legacy comma-separated number and code values safely',
+    () {
+      final Map<String, Object?> legacyStringNumber = <String, Object?>{
+        'id': 'hymn-comma-1',
+        'number': '101, 222',
+        'title': 'Comma Number Hymn',
+        'authorOrTune': '',
+        'musicalKey': 'G',
+        'tempoBpm': 76,
+        'beats': '045',
+        'counts': '4 Count',
+        'category': 'general',
+        'verses': <Map<String, Object?>>[
+          <String, Object?>{
+            'label': 'Verse 1',
+            'lines': <String>['[G]Sing praise'],
+            'isChorus': false,
+          },
+        ],
+      };
+
+      final Hymn splitFromStringNumber = Hymn.fromJson(legacyStringNumber);
+      expect(splitFromStringNumber.number, 101);
+      expect(splitFromStringNumber.displayNumber, '101');
+      expect(splitFromStringNumber.pageNumber, '222');
+
+      // When pageNumber is already populated, keep only the first trimmed segment.
+      final Hymn populatedPage = Hymn.fromJson(<String, Object?>{
+        ...legacyStringNumber,
+        'pageNumber': '42',
+      });
+      expect(populatedPage.displayNumber, '101');
+      expect(populatedPage.pageNumber, '42');
+
+      // Legacy saved `code: "105A, 222"` with blank pageNumber also splits cleanly.
+      final Hymn splitFromCode = Hymn.fromJson(<String, Object?>{
+        ...legacyStringNumber,
+        'number': 105,
+        'code': '105A, 222',
+      });
+      expect(splitFromCode.number, 105);
+      expect(splitFromCode.displayNumber, '105A');
+      expect(splitFromCode.pageNumber, '222');
+    },
+  );
+
+  testWidgets(
+    'Hymn No. and Page No. hints are single values with no commas and reject comma input',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnEditorScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final TextField numberField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_number_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+      final TextField pageField = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(const Key('editor_page_number_field')),
+          matching: find.byType(TextField),
+        ),
+      );
+
+      expect(numberField.controller?.text, isEmpty);
+      expect(pageField.controller?.text, isEmpty);
+      expect(numberField.decoration?.hintText, 'e.g. 101');
+      expect(numberField.decoration?.hintText, isNot(contains(',')));
+      expect(pageField.decoration?.hintText, 'e.g. 222');
+      expect(pageField.decoration?.hintText, isNot(contains(',')));
+
+      await tester.enterText(
+        find.byKey(const Key('editor_number_field')),
+        '101, 222',
+      );
+      await tester.enterText(
+        find.byKey(const Key('editor_page_number_field')),
+        '222, 14A',
+      );
+      await tester.pumpAndSettle();
+
+      expect(numberField.controller?.text, isNot(contains(',')));
+      expect(pageField.controller?.text, isNot(contains(',')));
     },
   );
 }

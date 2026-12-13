@@ -79,7 +79,9 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     super.initState();
     final Hymn? hymn = widget.existingHymn;
     _numberController = TextEditingController(
-      text: (hymn == null || !hymn.hasHymnNumber) ? '' : hymn.displayNumber,
+      text: (hymn == null || !hymn.hasHymnNumber)
+          ? ''
+          : hymn.displayNumber.split(',').first.trim(),
     );
     _pageNumberController = TextEditingController(
       text: hymn?.pageNumber ?? '',
@@ -90,7 +92,9 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     _tempoController = TextEditingController(
       text: hymn == null ? '76' : '${hymn.tempoBpm}',
     );
-    _beatsController = TextEditingController(text: hymn?.beats ?? '');
+    _beatsController = TextEditingController(
+      text: hymn == null ? '' : Hymn.sanitizeNumericBeats(hymn.beats),
+    );
     final String existingCount = hymn?.counts.trim() ?? '';
     _selectedCount = existingCount.isEmpty ? '4 Count' : existingCount;
     _versesController = TextEditingController(
@@ -634,12 +638,17 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                                     key: const Key('editor_number_field'),
                                     controller: _numberController,
                                     keyboardType: TextInputType.text,
+                                    inputFormatters: <TextInputFormatter>[
+                                      FilteringTextInputFormatter.deny(
+                                        RegExp(r','),
+                                      ),
+                                    ],
                                     textCapitalization:
                                         TextCapitalization.characters,
                                     textInputAction: TextInputAction.next,
                                     decoration: const InputDecoration(
                                       labelText: 'Hymn No. (Opt.)',
-                                      hintText: '101, 105A',
+                                      hintText: 'e.g. 101',
                                     ),
                                     validator: _validateNumber,
                                   ),
@@ -651,12 +660,17 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                                   key: const Key('editor_page_number_field'),
                                   controller: _pageNumberController,
                                   keyboardType: TextInputType.text,
+                                  inputFormatters: <TextInputFormatter>[
+                                    FilteringTextInputFormatter.deny(
+                                      RegExp(r','),
+                                    ),
+                                  ],
                                   textCapitalization:
                                       TextCapitalization.characters,
                                   textInputAction: TextInputAction.next,
                                   decoration: const InputDecoration(
                                     labelText: 'Page No. (Opt.)',
-                                    hintText: '222, 14A',
+                                    hintText: 'e.g. 222',
                                   ),
                                 ),
                               ),

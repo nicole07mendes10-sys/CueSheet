@@ -226,6 +226,38 @@ final class Hymn {
   /// Maximum number of reference audio clips allowed per hymn.
   static const int maxAudioTracks = 5;
 
+  static final RegExp _digitsOnlyPattern = RegExp(r'^\d+$');
+  static final RegExp _timeSignaturePattern = RegExp(r'^\d+/\d+$');
+  static final RegExp _legacyCountPhrasePattern = RegExp(
+    r'(?:beat|count-in|counts|bar|pickup|1-2-3)',
+    caseSensitive: false,
+  );
+
+  /// Returns `true` when [value] is a non-empty digits-only keyboard beat/style
+  /// number (preserving leading zeros such as `077` or `045`).
+  static bool isValidNumericBeats(String value) =>
+      _digitsOnlyPattern.hasMatch(value.trim());
+
+  /// Sanitizes a persisted `beats` value, stripping legacy non-numeric entries
+  /// such as `"4/4"` while preserving digits-only beat numbers (`"077"`).
+  static String sanitizeNumericBeats(String value) {
+    final String trimmed = value.trim();
+    return isValidNumericBeats(trimmed) ? trimmed : '';
+  }
+
+  static bool _shouldPromoteLegacyBeatsToCounts(
+    String rawCounts,
+    String rawBeats,
+  ) {
+    if (!_timeSignaturePattern.hasMatch(rawBeats)) {
+      return false;
+    }
+    if (rawCounts.isEmpty) {
+      return true;
+    }
+    return _legacyCountPhrasePattern.hasMatch(rawCounts);
+  }
+
   /// Creates an immutable [Hymn].
   Hymn({
     required this.id,
@@ -262,23 +294,122 @@ final class Hymn {
               .map(HymnAudioTrack.fromJson)
               .toList(growable: false);
 
+    final _ParsedLegacyReference parsedRef = _parseLegacyNumberCodeAndPage(json);
+    final String rawBeats =
+        (JsonParsing.readOptionalString(json, 'beats') ?? '').trim();
+    final String rawCounts =
+        (JsonParsing.readOptionalString(json, 'counts') ?? '').trim();
+    final String sanitizedBeats = sanitizeNumericBeats(rawBeats);
+    final String migratedCounts =
+        (rawBeats.isNotEmpty &&
+            sanitizedBeats.isEmpty &&
+            _shouldPromoteLegacyBeatsToCounts(rawCounts, rawBeats))
+        ? rawBeats
+        : rawCounts;
+
     return Hymn(
       id: JsonParsing.readRequiredString(json, 'id'),
-      number: JsonParsing.readRequiredInt(json, 'number'),
-      code: JsonParsing.readOptionalString(json, 'code'),
-      pageNumber: JsonParsing.readOptionalString(json, 'pageNumber') ?? '',
+      number: parsedRef.number,
+      code: parsedRef.code,
+      pageNumber: parsedRef.pageNumber,
       title: JsonParsing.readRequiredString(json, 'title'),
       authorOrTune: JsonParsing.readOptionalString(json, 'authorOrTune') ?? '',
       musicalKey: JsonParsing.readRequiredString(json, 'musicalKey'),
       tempoBpm: JsonParsing.readRequiredInt(json, 'tempoBpm'),
-      beats: JsonParsing.readOptionalString(json, 'beats') ?? '',
-      counts: JsonParsing.readOptionalString(json, 'counts') ?? '',
+      beats: sanitizedBeats,
+      counts: migratedCounts,
       category: HymnCategory.fromName(
         JsonParsing.readRequiredString(json, 'category'),
       ),
       verses: verseMaps.map(HymnVerse.fromJson).toList(growable: false),
       audioTracks: tracks,
     );
+  }
+
+  static _ParsedLegacyReference _parseLegacyNumberCodeAndPage(
+    Map<String, Object?> json,
+  ) {
+    String resolvedPage =
+        (JsonParsing.readOptionalString(json, 'pageNumber') ?? '').trim();
+    String? resolvedCode = JsonParsing.readOptionalString(json, 'code')?.trim();
+    if (resolvedCode != null && resolvedCode.isEmpty) {
+      resolvedCode = null;
+    }
+
+    int resolvedNumber;
+    final Object? rawNumber = json['number'];
+    if (rawNumber is int) {
+      resolvedNumber = rawNumber;
+    } else if (rawNumber is num) {
+      resolvedNumber = rawNumber.toInt();
+    } else if (rawNumber is String) {
+      final (String primary, String? trailingPage) = _splitOnFirstComma(
+        rawNumber,
+      );
+      if (resolvedPage.isEmpty &&
+          trailingPage != null &&
+          trailingPage.isNotEmpty) {
+        resolvedPage = trailingPage;
+      }
+      final int? exact = int.tryParse(primary);
+      if (exact != null) {
+        resolvedNumber = exact;
+      } else {
+        resolvedNumber = _extractSortNumber(primary);
+        if (resolvedCode == null && primary.isNotEmpty) {
+          resolvedCode = primary;
+        }
+      }
+    } else {
+      throw const FormatException('Expected int or String for key "number".');
+    }
+
+    if (resolvedCode != null && resolvedCode.contains(',')) {
+      final (String primary, String? trailingPage) = _splitOnFirstComma(
+        resolvedCode,
+      );
+      if (resolvedPage.isEmpty &&
+          trailingPage != null &&
+          trailingPage.isNotEmpty) {
+        resolvedPage = trailingPage;
+      }
+      final int? exact = int.tryParse(primary);
+      if (exact != null && exact > 0) {
+        resolvedNumber = exact;
+        resolvedCode = null;
+      } else {
+        resolvedNumber = _extractSortNumber(primary, fallback: resolvedNumber);
+        resolvedCode = primary.isEmpty ? null : primary;
+      }
+    }
+
+    if (resolvedCode != null && resolvedCode == '$resolvedNumber') {
+      resolvedCode = null;
+    }
+
+    return _ParsedLegacyReference(
+      number: resolvedNumber,
+      code: resolvedCode,
+      pageNumber: resolvedPage,
+    );
+  }
+
+  static (String, String?) _splitOnFirstComma(String input) {
+    final int commaIndex = input.indexOf(',');
+    if (commaIndex == -1) {
+      return (input.trim(), null);
+    }
+    final String first = input.substring(0, commaIndex).trim();
+    final String second = input.substring(commaIndex + 1).trim();
+    return (first, second.isEmpty ? null : second);
+  }
+
+  static int _extractSortNumber(String value, {int fallback = 0}) {
+    final RegExpMatch? match = RegExp(r'\d+').firstMatch(value);
+    if (match == null) {
+      return fallback;
+    }
+    return int.tryParse(match.group(0)!) ?? fallback;
   }
 
   /// Unique identifier (e.g. `hymn-104`).
@@ -299,8 +430,8 @@ final class Hymn {
   /// Whether a page number was provided.
   bool get hasPageNumber => pageNumber.trim().isNotEmpty;
 
-  /// Whether a keyboard beat/style value is present.
-  bool get hasBeats => beats.trim().isNotEmpty;
+  /// Whether a valid digits-only keyboard beat/style value is present.
+  bool get hasBeats => isValidNumericBeats(beats);
 
   /// Display hymnal identifier (`code` if provided, otherwise `'$number'`).
   String get displayNumber {
@@ -451,6 +582,19 @@ final class Hymn {
 
 final RegExp _inlineChordPattern = RegExp(r'\[[^\]]+\]');
 final RegExp _multiSpacePattern = RegExp(r' {2,}');
+
+@immutable
+final class _ParsedLegacyReference {
+  const _ParsedLegacyReference({
+    required this.number,
+    required this.code,
+    required this.pageNumber,
+  });
+
+  final int number;
+  final String? code;
+  final String pageNumber;
+}
 
 /// Removes inline `[Chord]` tokens from a lyric [line] for vocalist reading
 /// and plain-text search.
