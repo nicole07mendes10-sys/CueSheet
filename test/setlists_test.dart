@@ -1,12 +1,17 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:cuesheet/features/hymnbook/application/hymnbook_controller.dart';
+import 'package:cuesheet/features/hymnbook/data/hymn_repository.dart';
+import 'package:cuesheet/features/hymnbook/data/sample_hymns.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_reader_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymnbook_screen.dart';
 import 'package:cuesheet/features/setlists/application/setlist_controller.dart';
+import 'package:cuesheet/features/setlists/data/setlist_repository.dart';
 import 'package:cuesheet/features/setlists/domain/setlist.dart';
 import 'package:cuesheet/features/setlists/presentation/setlist_detail_screen.dart';
 import 'package:cuesheet/features/setlists/presentation/widgets/setlist_entry_picker_sheet.dart';
@@ -317,4 +322,267 @@ void main() {
     controller.deleteSetlist(created.id);
     expect(controller.findById(created.id), isNull);
   });
+
+  test(
+    'SetlistEntry.transposeSemitones supports legacy JSON, clamping, reorder preservation, and LocalJsonSetlistRepository reload',
+    () async {
+      final Map<String, Object?> legacyEntryJson = <String, Object?>{
+        'id': 'legacy-entry-1',
+        'hymnId': 'hymn-101',
+        'slot': 'entrance',
+      };
+      final SetlistEntry legacyEntry = SetlistEntry.fromJson(legacyEntryJson);
+      expect(legacyEntry.transposeSemitones, 0);
+
+      final SetlistEntry clampedLow = SetlistEntry.fromJson(<String, Object?>{
+        ...legacyEntryJson,
+        'transposeSemitones': -20,
+      });
+      final SetlistEntry clampedHigh = SetlistEntry.fromJson(<String, Object?>{
+        ...legacyEntryJson,
+        'transposeSemitones': 15,
+      });
+      expect(clampedLow.transposeSemitones, SetlistEntry.minTransposeSemitones);
+      expect(
+        clampedHigh.transposeSemitones,
+        SetlistEntry.maxTransposeSemitones,
+      );
+
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'cuesheet_setlist_key_persist_',
+      );
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final SetlistController controller1 = SetlistController(
+        repository: LocalJsonSetlistRepository(
+          directoryProvider: () async => tempDir,
+        ),
+      );
+      await controller1.load();
+
+      await controller1.updateEntryTranspose(
+        'setlist-sunday-mass',
+        'entry-sun-1',
+        -2,
+      );
+      // Reordering entries must preserve saved transposeSemitones on each entry.
+      controller1.reorderEntry('setlist-sunday-mass', 0, 1);
+      await controller1.flush();
+
+      final SetlistController controller2 = SetlistController(
+        repository: LocalJsonSetlistRepository(
+          directoryProvider: () async => tempDir,
+        ),
+      );
+      await controller2.load();
+
+      final ServiceSetlist reloaded = controller2.findById(
+        'setlist-sunday-mass',
+      )!;
+      expect(reloaded.entries[1].id, 'entry-sun-1');
+      expect(reloaded.entries[1].transposeSemitones, -2);
+      expect(reloaded.entries[0].transposeSemitones, 0);
+    },
+  );
+
+  test(
+    'resolveEffectiveKeyLabel handles major, minor, zero offset, and keyless hymns',
+    () {
+      final Hymn majorD = sampleHymns.first; // Holy, Holy, Holy (D)
+      final Hymn minorEm = majorD.copyWith(musicalKey: 'Em');
+      final Hymn noKey = majorD.copyWith(musicalKey: '');
+
+      expect(resolveEffectiveKeyLabel(majorD, 0), 'D');
+      expect(resolveEffectiveKeyLabel(majorD, -2), 'C (-2)');
+      expect(resolveEffectiveKeyLabel(majorD, 2), 'E (+2)');
+      expect(resolveEffectiveKeyLabel(minorEm, 2), 'F#m (+2)');
+      expect(resolveEffectiveKeyLabel(noKey, 0), '');
+      expect(resolveEffectiveKeyLabel(noKey, -2), '-2 st');
+      expect(resolveEffectiveKeyLabel(noKey, 2), '+2 st');
+    },
+  );
+
+  testWidgets(
+    'Per-setlist saved key opens transposed, updates on Save Key, leaves Hymnbook at 0, and stays independent per setlist',
+    (WidgetTester tester) async {
+      final HymnbookController hymnbook = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+      final SetlistController setlists = SetlistController(
+        repository: InMemorySetlistRepository(),
+        initialSetlists: <ServiceSetlist>[
+          ServiceSetlist(
+            id: 'setlist-a',
+            title: 'Sunday 9:00 AM Mass',
+            serviceDate: 'Sun, Dec 13',
+            subtitle: 'Sanctuary Choir',
+            entries: const <SetlistEntry>[
+              SetlistEntry(
+                id: 'entry-a-1',
+                hymnId: 'hymn-101', // D
+                slot: LiturgicalSlot.entrance,
+              ),
+            ],
+          ),
+          ServiceSetlist(
+            id: 'setlist-b',
+            title: 'Wednesday Evening Mass',
+            serviceDate: 'Wed, Dec 16',
+            subtitle: 'Youth Choir',
+            entries: const <SetlistEntry>[
+              SetlistEntry(
+                id: 'entry-b-1',
+                hymnId: 'hymn-101', // D
+                slot: LiturgicalSlot.entrance,
+                transposeSemitones: -2,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      // 1. Open Setlist B (saved -2 -> C): opens directly in C (-2) with Saved badge.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SetlistDetailScreen(
+            setlistId: 'setlist-b',
+            setlistController: setlists,
+            hymnbookController: hymnbook,
+            isAdminMode: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('setlist_entry_key_badge_0')),
+        findsOneWidget,
+      );
+      expect(find.text('Key: C (-2)'), findsOneWidget);
+
+      await tester.tap(find.text('Holy, Holy, Holy'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chord C'), findsOneWidget);
+      expect(find.text('Key: C (-2)'), findsOneWidget);
+      expect(
+        find.byKey(const Key('reader_saved_setlist_key_badge')),
+        findsOneWidget,
+      );
+      expect(find.text('Saved for Setlist'), findsOneWidget);
+
+      // 2. Open Setlist A (same hymn-101 starting at 0): save +2 -> E (+2).
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: SetlistDetailScreen(
+            setlistId: 'setlist-a',
+            setlistController: setlists,
+            hymnbookController: hymnbook,
+            isAdminMode: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('setlist_entry_key_badge_0')), findsNothing);
+      await tester.tap(find.text('Holy, Holy, Holy'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chord D'), findsOneWidget);
+      expect(
+        find.byKey(const Key('reader_save_setlist_key_button')),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(const Key('transpose_up_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('transpose_up_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Key: E (+2)'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('reader_save_setlist_key_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Saved key for Sunday 9:00 AM Mass.'),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('reader_saved_setlist_key_badge')),
+        findsOneWidget,
+      );
+      expect(
+        setlists.findById('setlist-a')!.entries.first.transposeSemitones,
+        2,
+      );
+      // Setlist B remains completely independent at -2.
+      expect(
+        setlists.findById('setlist-b')!.entries.first.transposeSemitones,
+        -2,
+      );
+
+      // Pop back to Setlist A detail -> badge reflects Key: E (+2).
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('setlist_entry_key_badge_0')),
+        findsOneWidget,
+      );
+      expect(find.text('Key: E (+2)'), findsOneWidget);
+
+      // Reopen from Setlist A -> loads E (+2) immediately; Reset + Save Key saves 0.
+      await tester.tap(find.text('Holy, Holy, Holy'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chord E'), findsOneWidget);
+      expect(find.text('Key: E (+2)'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('transpose_reset_button')));
+      await tester.pumpAndSettle();
+      final Finder saveKeyButton = find.byKey(
+        const Key('reader_save_setlist_key_button'),
+      );
+      expect(saveKeyButton, findsOneWidget);
+      ScaffoldMessenger.of(
+        tester.element(find.byType(HymnReaderScreen)),
+      ).hideCurrentSnackBar();
+      await tester.ensureVisible(saveKeyButton);
+      await tester.pumpAndSettle();
+      await tester.tap(saveKeyButton);
+      await tester.pumpAndSettle();
+      expect(
+        setlists.findById('setlist-a')!.entries.first.transposeSemitones,
+        0,
+      );
+
+      // 3. Opening hymn-101 directly from Hymnbook still starts at 0 without Setlist controls.
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: Scaffold(
+            body: HymnbookScreen(controller: hymnbook, isAdminMode: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Holy, Holy, Holy'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chord D'), findsOneWidget);
+      expect(find.text('Key: D'), findsOneWidget);
+      expect(
+        find.byKey(const Key('reader_save_setlist_key_button')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('reader_saved_setlist_key_badge')),
+        findsNothing,
+      );
+    },
+  );
 }

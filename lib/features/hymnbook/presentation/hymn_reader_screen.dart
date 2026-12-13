@@ -35,6 +35,9 @@ class HymnReaderScreen extends StatefulWidget {
     this.audioPlayerService,
     this.screenWakeService,
     this.preferencesRepository,
+    this.initialTransposeSemitones = 0,
+    this.setlistContextName,
+    this.onSaveSetlistTranspose,
   });
 
   /// Initial hymn identifier when opened outside a setlist.
@@ -71,6 +74,15 @@ class HymnReaderScreen extends StatefulWidget {
   /// Optional reader preferences store (defaults to [LocalJsonReaderPreferencesRepository]).
   final ReaderPreferencesRepository? preferencesRepository;
 
+  /// Initial transposition offset applied when opened from a setlist entry.
+  final int initialTransposeSemitones;
+
+  /// Active setlist title shown in key-save confirmation messages.
+  final String? setlistContextName;
+
+  /// Optional callback persisting transposition back to a specific setlist entry.
+  final Future<void> Function(int semitones)? onSaveSetlistTranspose;
+
   @override
   State<HymnReaderScreen> createState() => _HymnReaderScreenState();
 }
@@ -79,7 +91,13 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
     with SingleTickerProviderStateMixin {
   late bool _showChords = widget.initialShowChords ?? widget.isAdminMode;
   late int _currentEntryIndex = widget.initialEntryIndex ?? 0;
-  int _transposeSemitones = 0;
+  late int _transposeSemitones = SetlistEntry.clampTransposeSemitones(
+    widget.initialTransposeSemitones,
+  );
+  late int _savedSetlistTranspose = SetlistEntry.clampTransposeSemitones(
+    widget.initialTransposeSemitones,
+  );
+  bool _isSavingSetlistKey = false;
   bool _keepScreenAwake = true;
   bool _isAutoScrolling = false;
   bool _isUserDragging = false;
@@ -344,6 +362,58 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
     });
   }
 
+  Future<void> _saveSetlistKey(SetlistEntry? activeEntry) async {
+    final Future<void> Function(int semitones)? callback =
+        widget.onSaveSetlistTranspose;
+    if (callback == null || _isSavingSetlistKey || !widget.isAdminMode) {
+      return;
+    }
+    final int target = _transposeSemitones;
+    setState(() {
+      _isSavingSetlistKey = true;
+    });
+    try {
+      final int initialIndex = widget.initialEntryIndex ?? 0;
+      if (activeEntry != null &&
+          widget.setlistController != null &&
+          widget.setlistId != null &&
+          _currentEntryIndex != initialIndex) {
+        await widget.setlistController!.updateEntryTranspose(
+          widget.setlistId!,
+          activeEntry.id,
+          target,
+        );
+      } else {
+        await callback(target);
+      }
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _savedSetlistTranspose = target;
+      });
+      final String setlistName = (widget.setlistContextName ?? '').trim();
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              setlistName.isEmpty
+                  ? 'Saved key for this setlist.'
+                  : 'Saved key for $setlistName.',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSavingSetlistKey = false;
+        });
+      }
+    }
+  }
+
   void _openEditor(Hymn hymn) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -429,9 +499,20 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
   void _stepToCue(int nextIndex) {
     _turnOffAutoScroll(notifyUi: false);
     unawaited(_audioPlayerService.stop());
+    final ServiceSetlist? activeSetlist =
+        (widget.setlistController != null && widget.setlistId != null)
+        ? widget.setlistController!.findById(widget.setlistId!)
+        : null;
+    final int nextSavedTranspose =
+        (activeSetlist != null &&
+            nextIndex >= 0 &&
+            nextIndex < activeSetlist.entries.length)
+        ? activeSetlist.entries[nextIndex].transposeSemitones
+        : 0;
     setState(() {
       _currentEntryIndex = nextIndex;
-      _transposeSemitones = 0;
+      _transposeSemitones = nextSavedTranspose;
+      _savedSetlistTranspose = nextSavedTranspose;
     });
     if (_scrollController.hasClients) {
       _jumpToWithAutoScroll(0);
@@ -652,9 +733,22 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
                                 _TransposeControlBar(
                                   activeKey: activeMusicalKey,
                                   semitones: _transposeSemitones,
+                                  canSaveSetlistKey:
+                                      widget.isAdminMode &&
+                                      widget.onSaveSetlistTranspose != null &&
+                                      _transposeSemitones !=
+                                          _savedSetlistTranspose,
+                                  showSavedSetlistBadge:
+                                      widget.onSaveSetlistTranspose != null &&
+                                      _transposeSemitones ==
+                                          _savedSetlistTranspose &&
+                                      _savedSetlistTranspose != 0,
+                                  isSavingSetlistKey: _isSavingSetlistKey,
                                   onDecrease: () => _shiftTranspose(-1),
                                   onIncrease: () => _shiftTranspose(1),
                                   onReset: _resetTranspose,
+                                  onSaveSetlistKey: () =>
+                                      _saveSetlistKey(activeEntry),
                                 ),
                               ],
                             ],
@@ -1178,16 +1272,24 @@ class _TransposeControlBar extends StatelessWidget {
   const _TransposeControlBar({
     required this.activeKey,
     required this.semitones,
+    required this.canSaveSetlistKey,
+    required this.showSavedSetlistBadge,
+    required this.isSavingSetlistKey,
     required this.onDecrease,
     required this.onIncrease,
     required this.onReset,
+    required this.onSaveSetlistKey,
   });
 
   final String activeKey;
   final int semitones;
+  final bool canSaveSetlistKey;
+  final bool showSavedSetlistBadge;
+  final bool isSavingSetlistKey;
   final VoidCallback onDecrease;
   final VoidCallback onIncrease;
   final VoidCallback onReset;
+  final VoidCallback onSaveSetlistKey;
 
   @override
   Widget build(BuildContext context) {
@@ -1201,73 +1303,137 @@ class _TransposeControlBar extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Text(
-            'Transpose',
-            style: textTheme.labelMedium?.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            key: const Key('transpose_down_button'),
-            tooltip: 'Transpose down 1 semitone',
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            style: IconButton.styleFrom(
-              side: BorderSide(color: colorScheme.outlineVariant),
-            ),
-            onPressed: onDecrease,
-            icon: const Icon(Icons.remove, size: 16),
-          ),
-          const SizedBox(width: 6),
-          Container(
-            key: const Key('transpose_key_pill'),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: semitones == 0
-                  ? colorScheme.surfaceContainer
-                  : colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: semitones == 0
-                    ? colorScheme.outlineVariant
-                    : colorScheme.primary.withValues(alpha: 0.35),
+          Row(
+            children: <Widget>[
+              Text(
+                'Transpose',
+                style: textTheme.labelMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
-            child: Text(
-              'Key: $activeKey$offsetLabel',
-              style: AppTypography.chordStyle(
-                semitones == 0
-                    ? colorScheme.onSurface
-                    : colorScheme.onPrimaryContainer,
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          IconButton(
-            key: const Key('transpose_up_button'),
-            tooltip: 'Transpose up 1 semitone',
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-            style: IconButton.styleFrom(
-              side: BorderSide(color: colorScheme.outlineVariant),
-            ),
-            onPressed: onIncrease,
-            icon: const Icon(Icons.add, size: 16),
-          ),
-          const Spacer(),
-          if (semitones != 0)
-            TextButton(
-              key: const Key('transpose_reset_button'),
-              style: TextButton.styleFrom(
+              const SizedBox(width: 8),
+              IconButton(
+                key: const Key('transpose_down_button'),
+                tooltip: 'Transpose down 1 semitone',
                 visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                style: IconButton.styleFrom(
+                  side: BorderSide(color: colorScheme.outlineVariant),
+                ),
+                onPressed: onDecrease,
+                icon: const Icon(Icons.remove, size: 16),
               ),
-              onPressed: onReset,
-              child: const Text('Reset'),
+              const SizedBox(width: 6),
+              Container(
+                key: const Key('transpose_key_pill'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: semitones == 0
+                      ? colorScheme.surfaceContainer
+                      : colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: semitones == 0
+                        ? colorScheme.outlineVariant
+                        : colorScheme.primary.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  'Key: $activeKey$offsetLabel',
+                  style: AppTypography.chordStyle(
+                    semitones == 0
+                        ? colorScheme.onSurface
+                        : colorScheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              IconButton(
+                key: const Key('transpose_up_button'),
+                tooltip: 'Transpose up 1 semitone',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                style: IconButton.styleFrom(
+                  side: BorderSide(color: colorScheme.outlineVariant),
+                ),
+                onPressed: onIncrease,
+                icon: const Icon(Icons.add, size: 16),
+              ),
+              const Spacer(),
+              if (semitones != 0)
+                TextButton(
+                  key: const Key('transpose_reset_button'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: onReset,
+                  child: const Text('Reset'),
+                ),
+            ],
+          ),
+          if (canSaveSetlistKey || showSavedSetlistBadge) ...<Widget>[
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                if (canSaveSetlistKey)
+                  FilledButton.tonalIcon(
+                    key: const Key('reader_save_setlist_key_button'),
+                    onPressed: isSavingSetlistKey ? null : onSaveSetlistKey,
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      textStyle: textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                    label: const Text('Save Key'),
+                  )
+                else if (showSavedSetlistBadge)
+                  Container(
+                    key: const Key('reader_saved_setlist_key_badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colorScheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(
+                          Icons.bookmark_added_outlined,
+                          size: 14,
+                          color: colorScheme.onSecondaryContainer,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Saved for Setlist',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: colorScheme.onSecondaryContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
+          ],
         ],
       ),
     );

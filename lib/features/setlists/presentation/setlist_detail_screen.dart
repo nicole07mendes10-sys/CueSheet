@@ -60,6 +60,7 @@ class SetlistDetailScreen extends StatelessWidget {
     int index,
     Hymn hymn,
   ) {
+    final SetlistEntry entry = setlist.entries[index];
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext context) => HymnReaderScreen(
@@ -69,6 +70,14 @@ class SetlistDetailScreen extends StatelessWidget {
           setlistId: setlist.id,
           initialEntryIndex: index,
           isAdminMode: isAdminMode,
+          initialTransposeSemitones: entry.transposeSemitones,
+          setlistContextName: setlist.title,
+          onSaveSetlistTranspose: (int semitones) =>
+              setlistController.updateEntryTranspose(
+                setlist.id,
+                entry.id,
+                semitones,
+              ),
         ),
       ),
     );
@@ -333,7 +342,10 @@ class _SetlistEntryRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: <Widget>[
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -352,13 +364,29 @@ class _SetlistEntryRow extends StatelessWidget {
                           ),
                         ),
                         if (hymn != null &&
-                            hymn!.displayReference.isNotEmpty) ...<Widget>[
-                          const SizedBox(width: 6),
+                            hymn!.displayReference.isNotEmpty)
                           Text(
                             hymn!.displayReference,
                             style: textTheme.labelMedium,
                           ),
-                        ],
+                        if (hymn != null && entry.transposeSemitones != 0)
+                          Container(
+                            key: Key('setlist_entry_key_badge_$index'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colorScheme.secondaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              'Key: ${resolveEffectiveKeyLabel(hymn!, entry.transposeSemitones)}',
+                              style: AppTypography.chordStyle(
+                                colorScheme.onSecondaryContainer,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 4),

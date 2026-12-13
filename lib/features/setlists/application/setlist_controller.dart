@@ -136,6 +136,44 @@ class SetlistController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Updates the saved [transposeSemitones] offset for [entryId] inside
+  /// [setlistId] without modifying the master hymn, and persists immediately.
+  Future<void> updateEntryTranspose(
+    String setlistId,
+    String entryId,
+    int transposeSemitones,
+  ) async {
+    final int setlistIndex = _setlists.indexWhere(
+      (ServiceSetlist item) => item.id == setlistId,
+    );
+    if (setlistIndex == -1) {
+      return;
+    }
+    final ServiceSetlist current = _setlists[setlistIndex];
+    final int entryIndex = current.entries.indexWhere(
+      (SetlistEntry entry) => entry.id == entryId,
+    );
+    if (entryIndex == -1) {
+      return;
+    }
+    final int clamped = SetlistEntry.clampTransposeSemitones(
+      transposeSemitones,
+    );
+    final SetlistEntry existing = current.entries[entryIndex];
+    if (existing.transposeSemitones == clamped) {
+      return;
+    }
+
+    final List<SetlistEntry> nextEntries = List<SetlistEntry>.of(
+      current.entries,
+    );
+    nextEntries[entryIndex] = existing.copyWith(transposeSemitones: clamped);
+    _setlists[setlistIndex] = current.copyWith(entries: nextEntries);
+    _enqueueSave();
+    notifyListeners();
+    await flush();
+  }
+
   void _enqueueSave() {
     final List<ServiceSetlist> snapshot = List<ServiceSetlist>.of(_setlists);
     _pendingSave = _pendingSave.then((_) => _repository.saveAll(snapshot));

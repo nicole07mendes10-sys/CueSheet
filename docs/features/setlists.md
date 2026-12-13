@@ -10,13 +10,14 @@ The Setlists feature organizes hymns into ordered liturgical and rehearsal lineu
    - In **Member mode** (default), the view is read-only.
 2. **Admin Setlist Management (`SetlistsScreen` & `SetlistDetailScreen`)**:
    - Toggling **Admin** ON in `AppShell` reveals **New Setlist** (`Key('new_setlist_button')`) and delete actions (`Key('delete_setlist_<id>')`, with confirmation dialog) on `SetlistsScreen`.
-   - Opening a setlist shows its ordered hymn entries resolved live from `HymnbookController` (order badge, `LiturgicalSlot` pill, `#Number · p. Page` reference, `Asul` title, `Beat · Tempo · Count · Chord` summary, and optional `choirNote`).
+   - Opening a setlist shows its ordered hymn entries resolved live from `HymnbookController` (order badge, `LiturgicalSlot` pill, `#Number · p. Page` reference, saved transposed key badge `Key: <EffectiveKey>` when `transposeSemitones != 0`, `Asul` title, `Beat · Tempo · Count · Chord` summary, and optional `choirNote`).
    - When Admin Mode is ON inside `SetlistDetailScreen`, admins can drag-to-reorder rows (`ReorderableListView.builder`), remove entries, and tap **Add Hymn** (`Key('setlist_add_hymn_button')`) to open `SetlistEntryPickerSheet` (with `LiturgicalSlot` chips, optional choir note, and live searchable hymn list).
    - Admins browsing a hymn directly from the Hymnbook can also tap **Add to Setlist** (`Key('add_to_setlist_button')`) in `HymnReaderScreen`'s `AppBar` to append the current hymn into any existing setlist.
-3. **Live Mass Cue Stepping (`HymnReaderScreen`)**:
-   - Tapping any entry in `SetlistDetailScreen` opens `HymnReaderScreen` with:
+3. **Live Mass Cue Stepping & Per-Setlist Saved Key (`HymnReaderScreen`)**:
+   - Tapping any entry in `SetlistDetailScreen` opens `HymnReaderScreen` initialized at that entry's saved `transposeSemitones` (without changing the master hymn in Hymnbook), with:
      - A highlighted choir note banner (`_SetlistChoirNoteBanner`) when `choirNote` is present.
-     - A bottom service cue bar (`_SetlistCueBar`) showing `X of N · <Slot>` with **Prev** (`Key('cue_prev_button')`) and **Next** (`Key('cue_next_button')`) controls to step smoothly through the entire setlist.
+     - A bottom service cue bar (`_SetlistCueBar`) showing `X of N · <Slot>` with **Prev** (`Key('cue_prev_button')`) and **Next** (`Key('cue_next_button')`) controls that load each cue's own saved key as you step.
+     - A **Save Key** button (`Key('reader_save_setlist_key_button')`, Admin Mode) inside `_TransposeControlBar` whenever the active transpose differs from the setlist entry's saved offset, switching to a **"Saved for Setlist"** badge (`Key('reader_saved_setlist_key_badge')`) once saved.
 
 ## Key Widgets, State, and Data Models
 
@@ -33,10 +34,10 @@ The Setlists feature organizes hymns into ordered liturgical and rehearsal lineu
 
 ### Data Models & State
 - **`LiturgicalSlot`** (`enum`): `entrance`, `penitential`, `gloria`, `psalm`, `offertory`, `communion`, `recessional`, `rehearsal`.
-- **`SetlistEntry`** (`@immutable final class`): Holds `id`, `hymnId`, `slot` (`LiturgicalSlot`), and optional `choirNote` (`String?`).
+- **`SetlistEntry`** (`@immutable final class`): Holds `id`, `hymnId`, `slot` (`LiturgicalSlot`), optional `choirNote` (`String?`), and `transposeSemitones` (`-6..6`, defaulting safely to `0` for backward-compatible JSON). Also pairs with `resolveEffectiveKeyLabel(Hymn, int)` for formatted key pills (`C (-2)`, `F#m (+2)`, `+2 st`).
 - **`ServiceSetlist`** (`@immutable final class`): Holds `id`, `title`, `serviceDate`, `subtitle`, and unmodifiable `entries` (`List<SetlistEntry>`).
 - **`sampleSetlists`**: Offline seed setlists (`Sunday 9:00 AM Mass` and `Friday Evening Rehearsal`) referencing `sampleHymns`.
-- **`SetlistController`** (`ChangeNotifier`): Owned by `_AppShellState` alongside `HymnbookController`; loads and persists setlists offline via `SetlistRepository` (`LocalJsonSetlistRepository` -> `cuesheet_setlists.json`, falling back to `sampleSetlists` on first launch or corruption) and exposes `load`, `createSetlist`, `deleteSetlist`, `addEntry`, `removeEntry`, `reorderEntry`, and `findById`.
+- **`SetlistController`** (`ChangeNotifier`): Owned by `_AppShellState` alongside `HymnbookController`; loads and persists setlists offline via `SetlistRepository` (`LocalJsonSetlistRepository` -> `cuesheet_setlists.json`, falling back to `sampleSetlists` on first launch or corruption) and exposes `load`, `createSetlist`, `deleteSetlist`, `addEntry`, `removeEntry`, `reorderEntry`, `updateEntryTranspose`, and `findById`.
 
 ## Edge Cases & Error Handling
 
