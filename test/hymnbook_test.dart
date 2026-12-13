@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:cuesheet/core/services/screen_wake_service.dart';
 import 'package:cuesheet/features/hymnbook/application/chord_word_editor.dart';
 import 'package:cuesheet/features/hymnbook/application/hymn_ocr_formatter.dart';
 import 'package:cuesheet/features/hymnbook/application/hymnbook_controller.dart';
@@ -13,6 +14,7 @@ import 'package:cuesheet/features/hymnbook/data/count_options_repository.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_audio_service.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_ocr_service.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_repository.dart';
+import 'package:cuesheet/features/hymnbook/data/reader_preferences_repository.dart';
 import 'package:cuesheet/features/hymnbook/data/sample_hymns.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn_ocr_result.dart';
@@ -2780,6 +2782,404 @@ For yellow and red ones
     );
     expect(saved.occasions, const <String>['Advent & Christmas']);
   });
+
+  test(
+    'ReaderPreferences clamps bounds cleanly and LocalJsonReaderPreferencesRepository persists across reloads',
+    () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'cuesheet_reader_prefs_',
+      );
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final ReaderPreferences defaults = ReaderPreferences();
+      expect(defaults.fontScale, 1.0);
+      expect(defaults.autoScrollSpeedLevel, 1);
+      expect(defaults.speedPreset.label, 'Medium');
+
+      ReaderPreferences stepped = defaults;
+      for (int i = 0; i < 10; i++) {
+        stepped = stepped.stepFontScale(1);
+      }
+      expect(stepped.fontScale, ReaderPreferences.maxFontScale);
+      expect(stepped.canIncreaseFont, isFalse);
+
+      for (int i = 0; i < 12; i++) {
+        stepped = stepped.stepFontScale(-1);
+      }
+      expect(stepped.fontScale, ReaderPreferences.minFontScale);
+      expect(stepped.canDecreaseFont, isFalse);
+
+      final ReaderPreferences cycled = defaults
+          .cycleSpeedLevel()
+          .cycleSpeedLevel()
+          .cycleSpeedLevel()
+          .cycleSpeedLevel();
+      expect(cycled.autoScrollSpeedLevel, 1);
+
+      final LocalJsonReaderPreferencesRepository repo1 =
+          LocalJsonReaderPreferencesRepository(
+            directoryProvider: () async => tempDir,
+          );
+      expect(await repo1.load(), defaults);
+
+      final ReaderPreferences custom = ReaderPreferences(
+        fontScale: 1.30,
+        autoScrollSpeedLevel: 3,
+      );
+      await repo1.save(custom);
+
+      final LocalJsonReaderPreferencesRepository repo2 =
+          LocalJsonReaderPreferencesRepository(
+            directoryProvider: () async => tempDir,
+          );
+      expect(await repo2.load(), custom);
+
+      // Corrupted JSON falls back cleanly to defaults.
+      await File(
+        '${tempDir.path}/cuesheet_reader_prefs.json',
+      ).writeAsString('{broken json');
+      expect(await repo2.load(), defaults);
+    },
+  );
+
+  testWidgets(
+    'HymnReaderScreen enables wakelock on open, toggles it, and always disables on dispose',
+    (WidgetTester tester) async {
+      final _FakeScreenWakeService fakeWake = _FakeScreenWakeService();
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (BuildContext context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (BuildContext _) => HymnReaderScreen(
+                        hymnId: 'hymn-104',
+                        controller: controller,
+                        isAdminMode: false,
+                        screenWakeService: fakeWake,
+                        preferencesRepository:
+                            InMemoryReaderPreferencesRepository(),
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open Reader'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(fakeWake.enableCalls, 0);
+      await tester.tap(find.text('Open Reader'));
+      await tester.pumpAndSettle();
+
+      expect(fakeWake.enableCalls, 1);
+      expect(fakeWake.disableCalls, 0);
+      expect(fakeWake.isEnabled, isTrue);
+
+      final Finder wakeButton = find.byKey(
+        const Key('reader_wakelock_toggle_button'),
+      );
+      expect(
+        tester.widget<IconButton>(wakeButton).tooltip,
+        'Screen Awake On',
+      );
+
+      await tester.tap(wakeButton);
+      await tester.pumpAndSettle();
+      expect(fakeWake.disableCalls, 1);
+      expect(fakeWake.isEnabled, isFalse);
+      expect(
+        tester.widget<IconButton>(wakeButton).tooltip,
+        'Screen Awake Off',
+      );
+
+      await tester.tap(wakeButton);
+      await tester.pumpAndSettle();
+      expect(fakeWake.enableCalls, 2);
+      expect(fakeWake.isEnabled, isTrue);
+
+      Navigator.of(tester.element(find.byType(HymnReaderScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(fakeWake.disableCalls, 2);
+      expect(fakeWake.isEnabled, isFalse);
+    },
+  );
+
+  testWidgets(
+    'HymnReaderScreen A-/A+ scales lyrics and chords proportionally, clamps bounds, and persists',
+    (WidgetTester tester) async {
+      final InMemoryReaderPreferencesRepository prefsRepo =
+          InMemoryReaderPreferencesRepository();
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnReaderScreen(
+            hymnId: 'hymn-104',
+            controller: controller,
+            isAdminMode: false,
+            initialShowChords: true,
+            screenWakeService: _FakeScreenWakeService(),
+            preferencesRepository: prefsRepo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('reader_font_scale_label')),
+          matching: find.text('100%'),
+        ),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('reader_font_scale_label')))
+            .data,
+        '100%',
+      );
+
+      final double baseChordFont = tester
+          .widget<Text>(find.text('D/F#').first)
+          .style!
+          .fontSize!;
+      final double baseLyricFont = tester
+          .widget<Text>(find.text('Be ').first)
+          .style!
+          .fontSize!;
+
+      final Finder increaseButton = find.byKey(
+        const Key('reader_font_increase_button'),
+      );
+      final Finder decreaseButton = find.byKey(
+        const Key('reader_font_decrease_button'),
+      );
+
+      // Step up twice -> 120%.
+      await tester.tap(increaseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(increaseButton);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('reader_font_scale_label')))
+            .data,
+        '120%',
+      );
+      final double scaledChordFont = tester
+          .widget<Text>(find.text('D/F#').first)
+          .style!
+          .fontSize!;
+      final double scaledLyricFont = tester
+          .widget<Text>(find.text('Be ').first)
+          .style!
+          .fontSize!;
+      expect(scaledChordFont, closeTo(baseChordFont * 1.2, 0.01));
+      expect(scaledLyricFont, closeTo(baseLyricFont * 1.2, 0.01));
+
+      // Clamp at 150%.
+      for (int i = 0; i < 6; i++) {
+        await tester.tap(increaseButton);
+        await tester.pumpAndSettle();
+      }
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('reader_font_scale_label')))
+            .data,
+        '150%',
+      );
+      final OutlinedButton maxBtn = tester.widget<OutlinedButton>(
+        find.descendant(
+          of: increaseButton,
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+      expect(maxBtn.onPressed, isNull);
+
+      // Clamp at 85%.
+      for (int i = 0; i < 10; i++) {
+        await tester.tap(decreaseButton);
+        await tester.pumpAndSettle();
+      }
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('reader_font_scale_label')))
+            .data,
+        '85%',
+      );
+      final OutlinedButton minBtn = tester.widget<OutlinedButton>(
+        find.descendant(
+          of: decreaseButton,
+          matching: find.byType(OutlinedButton),
+        ),
+      );
+      expect(minBtn.onPressed, isNull);
+
+      // Step back to 95% and confirm persistence on reopen.
+      await tester.tap(increaseButton);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('reader_font_scale_label')))
+            .data,
+        '95%',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: HymnReaderScreen(
+            hymnId: 'hymn-101',
+            controller: controller,
+            isAdminMode: false,
+            screenWakeService: _FakeScreenWakeService(),
+            preferencesRepository: prefsRepo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('reader_font_scale_label')))
+            .data,
+        '95%',
+      );
+    },
+  );
+
+  testWidgets(
+    'HymnReaderScreen Auto-Scroll advances offset, cycles and persists speed, stops at bottom, and disposes cleanly',
+    (WidgetTester tester) async {
+      final InMemoryReaderPreferencesRepository prefsRepo =
+          InMemoryReaderPreferencesRepository();
+      final _FakeScreenWakeService fakeWake = _FakeScreenWakeService();
+      final Hymn longHymn = sampleHymns.first.copyWith(
+        id: 'hymn-long',
+        verses: <HymnVerse>[
+          for (int i = 1; i <= 5; i++)
+            HymnVerse(
+              label: 'Verse $i',
+              lines: const <String>[
+                '[D]Holy, holy, [Bm7]holy! [A]Lord God Al[D]mighty!',
+                '[G]Early in the [D]morn[Bm]ing our [E7]song shall rise to [A]Thee.',
+                '[D]Holy, holy, [Bm7]holy! [A]Merciful and [D]mighty!',
+                '[G]God in three [Bm]Per[G]sons, [A7]blessed Trini[D]ty!',
+              ],
+            ),
+        ],
+      );
+      final HymnbookController controller = HymnbookController(
+        initialHymns: <Hymn>[longHymn],
+        repository: InMemoryHymnRepository(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (BuildContext context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (BuildContext _) => HymnReaderScreen(
+                        hymnId: 'hymn-long',
+                        controller: controller,
+                        isAdminMode: false,
+                        screenWakeService: fakeWake,
+                        preferencesRepository: prefsRepo,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Launch Reader'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Launch Reader'));
+      await tester.pumpAndSettle();
+
+      // Cycle speed preset from Med (1) -> Fast (2) and verify persistence.
+      expect(find.text('Med'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('reader_autoscroll_speed_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Fast'), findsOneWidget);
+      expect((await prefsRepo.load()).autoScrollSpeedLevel, 2);
+
+      // Start Auto-Scroll and verify scroll position advances over ticks.
+      final Finder toggleButton = find.byKey(
+        const Key('reader_autoscroll_toggle_button'),
+      );
+      await tester.tap(toggleButton);
+      await tester.pump();
+      expect(find.text('Pause'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      final ScrollPosition position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      expect(position.pixels, greaterThan(10.0));
+
+      // Reaching the bottom stops Auto-Scroll automatically.
+      position.jumpTo(position.maxScrollExtent - 5.0);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(position.pixels, closeTo(position.maxScrollExtent, 0.5));
+      expect(find.text('Auto-Scroll'), findsOneWidget);
+
+      // Restart from top and pop mid-scroll to verify clean ticker & wake disposal.
+      position.jumpTo(0.0);
+      await tester.pump();
+      await tester.tap(toggleButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Pause'), findsOneWidget);
+
+      Navigator.of(tester.element(find.byType(HymnReaderScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(fakeWake.disableCalls, 1);
+    },
+  );
+}
+
+class _FakeScreenWakeService implements ScreenWakeService {
+  int enableCalls = 0;
+  int disableCalls = 0;
+  bool isEnabled = false;
+
+  @override
+  Future<void> enable() async {
+    enableCalls++;
+    isEnabled = true;
+  }
+
+  @override
+  Future<void> disable() async {
+    disableCalls++;
+    isEnabled = false;
+  }
 }
 
 class _FakeHymnOcrService implements HymnOcrService {

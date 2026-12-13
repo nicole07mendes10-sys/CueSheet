@@ -552,14 +552,8 @@ void main() {
         await tester.pumpAndSettle();
 
         final Finder samplePlay = find.byKey(const Key('play_audio_track-104-full'));
-        await tester.scrollUntilVisible(
-          samplePlay,
-          300,
-          scrollable: find.descendant(
-            of: find.byType(HymnReaderScreen),
-            matching: find.byType(Scrollable),
-          ),
-        );
+        await tester.ensureVisible(samplePlay);
+        await tester.pumpAndSettle();
         await tester.tap(samplePlay);
         await tester.pumpAndSettle();
 

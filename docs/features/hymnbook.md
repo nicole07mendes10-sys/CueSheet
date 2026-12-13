@@ -17,6 +17,10 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 2. **Reading a Hymn & Reference Audios (`HymnReaderScreen`)**:
    - Tapping any hymn opens `HymnReaderScreen`, driven reactively by `HymnbookController`.
    - The `AppBar` and compact metadata header display the combined hymn/page reference (`#101 · p. 14`, `#101`, or `p. 222`) and the 4 ordered keyboard Choir Cues pills: **Beats** (e.g., `Beat 045`), **Tempo** (`72 BPM`), **Count** (`4/4`, `4 Count`), and **Chord** (`Chord D`, live-updating during transposition).
+   - A sleek **Reader Comfort Bar** below the header gives choir members and musicians hands-free music-stand controls:
+     - **Keep Screen Awake (Wakelock)**: Enabled automatically while `HymnReaderScreen` is open (and always released on `dispose`), with a compact sun icon toggle (`Key('reader_wakelock_toggle_button')`, `"Screen Awake On"` / `"Screen Awake Off"`) backed by `ScreenWakeService` / `WakelockPlusScreenWakeService`.
+     - **Font Size (`A-` / `A+`)**: Steps `fontScale` between `85%` (`0.85`) and `150%` (`1.50`) in `10%` (`0.10`) increments, scaling verse headings, lyric text, and aligned inline chords proportionally in `ChordLyricLine`, and persisting across restarts via `LocalJsonReaderPreferencesRepository` (`cuesheet_reader_prefs.json`).
+     - **Auto-Scroll**: Toggleable `Auto-Scroll` / `Pause` button (`Key('reader_autoscroll_toggle_button')`) driven smoothly by a `Ticker` + `ScrollController`, paired with a live speed preset pill (`Slow`, `Med`, `Fast`, `Faster` -> `16`, `28`, `44`, `64` px/s, persisted across hymns). Auto-scroll automatically pauses when the user drags manually (`UserScrollNotification`) and stops cleanly upon reaching the bottom or exiting the reader.
    - The **Show Chords** switch (`Key('show_chords_switch')`) defaults to Lyrics mode (`false`) for regular Users (Admin Mode defaults to `true`, and switching Admin OFF resets back to Lyrics mode), toggling between Musician view (`ChordLyricLine`) and Vocalist view (`stripInlineChords`). The non-destructive **Transpose** bar (`-`, active `Key` pill, `+`, and `Reset`, wrapping cleanly within `-6..+6` semitones) renders only when Chords mode is ON and live-shifts both the header `Chord` pill and every chord without modifying saved hymn data.
    - Below the verses, the **Reference Audios (`X / 5`)** card lists attached choir/part clips (label, file/clip name, and duration).
 3. **Admin Mode: Adding, Scanning (OCR) & Editing Hymns (`HymnEditorScreen`)**:
@@ -44,6 +48,8 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 ### Files
 - `lib/features/hymnbook/domain/hymn.dart`
 - `lib/features/hymnbook/domain/hymn_ocr_result.dart`
+- `lib/core/services/screen_wake_service.dart`
+- `lib/features/hymnbook/data/reader_preferences_repository.dart`
 - `lib/features/hymnbook/data/sample_hymns.dart`
 - `lib/features/hymnbook/data/count_options_repository.dart`
 - `lib/features/hymnbook/data/hymn_repository.dart`
@@ -71,6 +77,8 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 - **`HymnAudioPickerService` / `HymnAudioPlayerService`**: Handles `.m4a`/`.mp3`/`.aac`/`.ogg`/`.wav` selection, 10 MB cap validation, copying into `<documents>/audio/`, disk cleanup on delete/cancel, and single-track `just_audio` playback.
 - **`HymnOcrResult` / `HymnScanSource` / `HymnOcrStatus`**: Strictly typed OCR result holding `status`, `rawText`, `formattedVersesText`, optional `suggestedTitle`, and `errorMessage`.
 - **`HymnOcrService` / `MlKitHymnOcrService`**: Platform-guarded (`!kIsWeb && (Platform.isIOS || Platform.isAndroid)`) image picker + ML Kit Latin text recognizer abstraction.
+- **`ScreenWakeService` / `WakelockPlusScreenWakeService`**: Strictly typed wakelock wrapper around `wakelock_plus` catching `MissingPluginException` / `PlatformException` safely for headless tests and unsupported platforms.
+- **`ReaderPreferences` / `ReaderPreferencesRepository`**: Immutable music-stand settings (`fontScale` clamped `0.85..1.50`, `autoScrollSpeedLevel` `0..3` for `Slow`/`Med`/`Fast`/`Faster`) persisted in `cuesheet_reader_prefs.json` via `LocalJsonReaderPreferencesRepository` (with `InMemoryReaderPreferencesRepository` for tests).
 - **`HymnbookController`** (`ChangeNotifier`): Owns the live, number-sorted catalog (`load`, `addHymn`, `updateHymn`, `findById`, `addAudioTrack`, `removeAudioTrack`), persists mutations through `HymnRepository`, enforces the 5-track limit, and deletes local audio files from disk when tracks are removed.
 - **`AppShell`**: Owns the shared `HymnbookController` instance, 2-tab `NavigationBar` (`Hymnbook`, `Setlists`), and `_isAdminMode` toggle.
 - **`HymnEditorScreen`**: Stateful `Form` supporting create/edit modes, `parseHymnVerses` / `formatHymnVerses` helpers, and `_openScanSourceSheet` OCR workflow.
@@ -92,5 +100,5 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 ## Verification Checklist
 
 - [x] `flutter analyze` passes with zero issues and no `dynamic` types.
-- [x] `flutter test` passes (`test/widget_test.dart` and `test/hymnbook_test.dart` covering the 2-tab `AppShell`, Admin Mode toggle, adding a hymn, editing Tempo/Beats/Counts/Chords, OCR formatting & Camera/Gallery scan/append/replace/error flows, search & unified Propers/Occasions Filter sheet intersection + clear/reset flows, legacy category/occasion JSON sanitization, Admin-gated long-press Proper/Occasion classification, keyboard dismissal on search submit/tap-outside/scroll, `Show Chords` toggle, and enforcing the 5-audio clip cap).
+- [x] `flutter test` passes (`test/widget_test.dart` and `test/hymnbook_test.dart` covering the 2-tab `AppShell`, Admin Mode toggle, adding a hymn, editing Tempo/Beats/Counts/Chords, OCR formatting & Camera/Gallery scan/append/replace/error flows, search & unified Propers/Occasions Filter sheet intersection + clear/reset flows, legacy category/occasion JSON sanitization, Admin-gated long-press Proper/Occasion classification, keyboard dismissal on search submit/tap-outside/scroll, `Show Chords` toggle, Reader Comfort Pack wakelock/font scaling/persisted speed/auto-scroll/clean dispose, and enforcing the 5-audio clip cap).
 - [ ] Visual check on iOS Simulator (Light & Dark modes): Compact `HymnbookScreen` rows, 2-tab `NavigationBar`, `Admin` header chip, `HymnEditorScreen` form scrolling, and `HymnReaderScreen` metadata + Reference Audios (`X / 5`) card.

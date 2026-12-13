@@ -1,13 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/services/screen_wake_service.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../setlists/application/setlist_controller.dart';
 import '../../setlists/domain/setlist.dart';
 import '../application/chord_word_editor.dart';
 import '../application/hymnbook_controller.dart';
 import '../data/hymn_audio_service.dart';
+import '../data/reader_preferences_repository.dart';
 import '../domain/hymn.dart';
 import 'hymn_editor_screen.dart';
 import 'widgets/chord_lyric_line.dart';
@@ -30,6 +34,8 @@ class HymnReaderScreen extends StatefulWidget {
     this.initialShowChords,
     this.audioPickerService,
     this.audioPlayerService,
+    this.screenWakeService,
+    this.preferencesRepository,
   });
 
   /// Initial hymn identifier when opened outside a setlist.
@@ -60,28 +66,48 @@ class HymnReaderScreen extends StatefulWidget {
   /// Optional audio player override (defaults to [JustAudioPlayerService]).
   final HymnAudioPlayerService? audioPlayerService;
 
+  /// Optional wakelock override (defaults to [WakelockPlusScreenWakeService]).
+  final ScreenWakeService? screenWakeService;
+
+  /// Optional reader preferences store (defaults to [LocalJsonReaderPreferencesRepository]).
+  final ReaderPreferencesRepository? preferencesRepository;
+
   @override
   State<HymnReaderScreen> createState() => _HymnReaderScreenState();
 }
 
-class _HymnReaderScreenState extends State<HymnReaderScreen> {
+class _HymnReaderScreenState extends State<HymnReaderScreen>
+    with SingleTickerProviderStateMixin {
   late bool _showChords = widget.initialShowChords ?? widget.isAdminMode;
   late int _currentEntryIndex = widget.initialEntryIndex ?? 0;
   int _transposeSemitones = 0;
+  bool _keepScreenAwake = true;
+  bool _isAutoScrolling = false;
+  ReaderPreferences _preferences = ReaderPreferences();
   String? _trackedHymnSignature;
+  final ScrollController _scrollController = ScrollController();
+  late final Ticker _autoScrollTicker;
+  Duration? _lastAutoScrollTick;
   late final HymnAudioPickerService _audioPickerService =
       widget.audioPickerService ?? LocalHymnAudioPickerService();
   late final bool _ownsPlayerService = widget.audioPlayerService == null;
   late final HymnAudioPlayerService _audioPlayerService =
       widget.audioPlayerService ?? JustAudioPlayerService();
+  late final ScreenWakeService _screenWakeService =
+      widget.screenWakeService ?? const WakelockPlusScreenWakeService();
+  late final ReaderPreferencesRepository _preferencesRepository =
+      widget.preferencesRepository ?? LocalJsonReaderPreferencesRepository();
 
   @override
   void initState() {
     super.initState();
+    _autoScrollTicker = createTicker(_handleAutoScrollTick);
     _trackedHymnSignature = _signatureFor(
       widget.controller.findById(_resolveEffectiveHymnId()),
     );
     widget.controller.addListener(_handleCatalogChanged);
+    unawaited(_screenWakeService.enable());
+    unawaited(_loadPreferences());
   }
 
   @override
@@ -94,11 +120,123 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
 
   @override
   void dispose() {
+    _autoScrollTicker.stop();
+    _autoScrollTicker.dispose();
+    _scrollController.dispose();
     widget.controller.removeListener(_handleCatalogChanged);
     if (_ownsPlayerService) {
       _audioPlayerService.dispose();
     }
+    unawaited(_screenWakeService.disable());
     super.dispose();
+  }
+
+  Future<void> _loadPreferences() async {
+    final ReaderPreferences loaded = await _preferencesRepository.load();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _preferences = loaded;
+    });
+  }
+
+  void _stepFontScale(int deltaSteps) {
+    final ReaderPreferences updated = _preferences.stepFontScale(deltaSteps);
+    if (updated == _preferences) {
+      return;
+    }
+    setState(() {
+      _preferences = updated;
+    });
+    unawaited(_preferencesRepository.save(updated));
+  }
+
+  void _cycleAutoScrollSpeed() {
+    final ReaderPreferences updated = _preferences.cycleSpeedLevel();
+    setState(() {
+      _preferences = updated;
+    });
+    unawaited(_preferencesRepository.save(updated));
+  }
+
+  void _toggleKeepScreenAwake() {
+    final bool nextValue = !_keepScreenAwake;
+    setState(() {
+      _keepScreenAwake = nextValue;
+    });
+    if (nextValue) {
+      unawaited(_screenWakeService.enable());
+    } else {
+      unawaited(_screenWakeService.disable());
+    }
+  }
+
+  void _toggleAutoScroll() {
+    if (_isAutoScrolling) {
+      _stopAutoScroll();
+      return;
+    }
+    if (!_scrollController.hasClients) {
+      return;
+    }
+    final ScrollPosition position = _scrollController.position;
+    if (position.maxScrollExtent <= 0) {
+      return;
+    }
+    if (position.pixels >= position.maxScrollExtent - 0.5) {
+      _scrollController.jumpTo(0);
+    }
+    setState(() {
+      _isAutoScrolling = true;
+      _lastAutoScrollTick = null;
+    });
+    unawaited(_autoScrollTicker.start());
+  }
+
+  void _stopAutoScroll({bool notifyUi = true}) {
+    _autoScrollTicker.stop();
+    _lastAutoScrollTick = null;
+    if (!_isAutoScrolling) {
+      return;
+    }
+    if (notifyUi && mounted) {
+      setState(() {
+        _isAutoScrolling = false;
+      });
+    } else {
+      _isAutoScrolling = false;
+    }
+  }
+
+  void _handleAutoScrollTick(Duration elapsed) {
+    if (!_isAutoScrolling || !_scrollController.hasClients) {
+      _stopAutoScroll();
+      return;
+    }
+    final Duration? previous = _lastAutoScrollTick;
+    _lastAutoScrollTick = elapsed;
+    if (previous == null) {
+      return;
+    }
+    final double dtSeconds =
+        (elapsed - previous).inMicroseconds / Duration.microsecondsPerSecond;
+    if (dtSeconds <= 0) {
+      return;
+    }
+    final ScrollPosition position = _scrollController.position;
+    if (position.maxScrollExtent <= 0) {
+      _stopAutoScroll();
+      return;
+    }
+    final double deltaPx = _preferences.speedPreset.pixelsPerSecond * dtSeconds;
+    final double nextOffset = position.pixels + deltaPx;
+    if (nextOffset >= position.maxScrollExtent) {
+      _scrollController.jumpTo(position.maxScrollExtent);
+      _stopAutoScroll();
+      return;
+    }
+    _scrollController.jumpTo(nextOffset);
   }
 
   String _resolveEffectiveHymnId() {
@@ -235,11 +373,15 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
   }
 
   void _stepToCue(int nextIndex) {
+    _stopAutoScroll(notifyUi: false);
     unawaited(_audioPlayerService.stop());
     setState(() {
       _currentEntryIndex = nextIndex;
       _transposeSemitones = 0;
     });
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
     _trackedHymnSignature = _signatureFor(
       widget.controller.findById(_resolveEffectiveHymnId()),
     );
@@ -357,94 +499,126 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
             ],
           ),
           body: SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: <Widget>[
-                _HymnHeaderCard(
-                  hymn: hymn,
-                  activeMusicalKey: activeMusicalKey,
-                ),
-                if (cueNote != null && cueNote.isNotEmpty) ...<Widget>[
-                  const SizedBox(height: 10),
-                  _SetlistChoirNoteBanner(
-                    slotLabel: activeEntry!.slot.label,
-                    note: cueNote,
-                  ),
-                ],
-                const SizedBox(height: 12),
-                Card(
-                  child: Column(
-                    children: <Widget>[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: <Widget>[
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+            child: NotificationListener<UserScrollNotification>(
+              onNotification: (UserScrollNotification notification) {
+                if (_isAutoScrolling &&
+                    notification.direction != ScrollDirection.idle) {
+                  _stopAutoScroll();
+                }
+                return false;
+              },
+              child: SingleChildScrollView(
+                controller: _scrollController,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    _HymnHeaderCard(
+                      hymn: hymn,
+                      activeMusicalKey: activeMusicalKey,
+                    ),
+                    if (cueNote != null && cueNote.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 10),
+                      _SetlistChoirNoteBanner(
+                        slotLabel: activeEntry!.slot.label,
+                        note: cueNote,
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    _ReaderComfortBar(
+                      preferences: _preferences,
+                      isAutoScrolling: _isAutoScrolling,
+                      keepScreenAwake: _keepScreenAwake,
+                      onDecreaseFont: _preferences.canDecreaseFont
+                          ? () => _stepFontScale(-1)
+                          : null,
+                      onIncreaseFont: _preferences.canIncreaseFont
+                          ? () => _stepFontScale(1)
+                          : null,
+                      onToggleAutoScroll: _toggleAutoScroll,
+                      onCycleSpeed: _cycleAutoScrollSpeed,
+                      onToggleWakelock: _toggleKeepScreenAwake,
+                    ),
+                    const SizedBox(height: 10),
+                    Card(
+                      child: Column(
+                        children: <Widget>[
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: <Widget>[
-                                Text(
-                                  'Show Chords',
-                                  style: textTheme.titleMedium,
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      'Show Chords',
+                                      style: textTheme.titleMedium,
+                                    ),
+                                    Text(
+                                      _showChords
+                                          ? 'Musician view · chords aligned above lyrics'
+                                          : 'Vocalist view · lyrics only',
+                                      style: textTheme.bodySmall,
+                                    ),
+                                  ],
                                 ),
-                                Text(
-                                  _showChords
-                                      ? 'Musician view · chords aligned above lyrics'
-                                      : 'Vocalist view · lyrics only',
-                                  style: textTheme.bodySmall,
+                                Switch.adaptive(
+                                  key: const Key('show_chords_switch'),
+                                  value: _showChords,
+                                  activeTrackColor: colorScheme.primary,
+                                  onChanged: (bool value) {
+                                    setState(() {
+                                      _showChords = value;
+                                    });
+                                  },
                                 ),
                               ],
                             ),
-                            Switch.adaptive(
-                              key: const Key('show_chords_switch'),
-                              value: _showChords,
-                              activeTrackColor: colorScheme.primary,
-                              onChanged: (bool value) {
-                                setState(() {
-                                  _showChords = value;
-                                });
-                              },
+                          ),
+                          if (_showChords) ...<Widget>[
+                            const Divider(height: 1),
+                            _TransposeControlBar(
+                              activeKey: activeMusicalKey,
+                              semitones: _transposeSemitones,
+                              onDecrease: () => _shiftTranspose(-1),
+                              onIncrease: () => _shiftTranspose(1),
+                              onReset: _resetTranspose,
                             ),
                           ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    ...displayedVerses.map(
+                      (HymnVerse verse) => Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: _VerseSection(
+                          verse: verse,
+                          showChords: _showChords,
+                          fontScale: _preferences.fontScale,
                         ),
                       ),
-                      if (_showChords) ...<Widget>[
-                        const Divider(height: 1),
-                        _TransposeControlBar(
-                          activeKey: activeMusicalKey,
-                          semitones: _transposeSemitones,
-                          onDecrease: () => _shiftTranspose(-1),
-                          onIncrease: () => _shiftTranspose(1),
-                          onReset: _resetTranspose,
-                        ),
-                      ],
-                    ],
-                  ),
+                    ),
+                    ReferenceAudiosCard(
+                      hymn: hymn,
+                      isAdminMode: widget.isAdminMode,
+                      playerService: _audioPlayerService,
+                      onAddTrack: () => _showAddAudioSheet(hymn),
+                      onPlaceholderTap: _showPlaceholderTrackNotice,
+                      onRemoveTrack: (String trackId) {
+                        if (_audioPlayerService.activeTrackId == trackId) {
+                          unawaited(_audioPlayerService.stop());
+                        }
+                        widget.controller.removeAudioTrack(hymn.id, trackId);
+                      },
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
-                ...displayedVerses.map(
-                  (HymnVerse verse) => Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: _VerseSection(verse: verse, showChords: _showChords),
-                  ),
-                ),
-                ReferenceAudiosCard(
-                  hymn: hymn,
-                  isAdminMode: widget.isAdminMode,
-                  playerService: _audioPlayerService,
-                  onAddTrack: () => _showAddAudioSheet(hymn),
-                  onPlaceholderTap: _showPlaceholderTrackNotice,
-                  onRemoveTrack: (String trackId) {
-                    if (_audioPlayerService.activeTrackId == trackId) {
-                      unawaited(_audioPlayerService.stop());
-                    }
-                    widget.controller.removeAudioTrack(hymn.id, trackId);
-                  },
-                ),
-              ],
+              ),
             ),
           ),
           bottomNavigationBar: hasCueBar
@@ -462,6 +636,208 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
               : null,
         );
       },
+    );
+  }
+}
+
+class _ReaderComfortBar extends StatelessWidget {
+  const _ReaderComfortBar({
+    required this.preferences,
+    required this.isAutoScrolling,
+    required this.keepScreenAwake,
+    required this.onDecreaseFont,
+    required this.onIncreaseFont,
+    required this.onToggleAutoScroll,
+    required this.onCycleSpeed,
+    required this.onToggleWakelock,
+  });
+
+  final ReaderPreferences preferences;
+  final bool isAutoScrolling;
+  final bool keepScreenAwake;
+  final VoidCallback? onDecreaseFont;
+  final VoidCallback? onIncreaseFont;
+  final VoidCallback onToggleAutoScroll;
+  final VoidCallback onCycleSpeed;
+  final VoidCallback onToggleWakelock;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final TextTheme textTheme = theme.textTheme;
+    final AutoScrollSpeedPreset speedPreset = preferences.speedPreset;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            children: <Widget>[
+              _FontStepButton(
+                key: const Key('reader_font_decrease_button'),
+                label: 'A-',
+                tooltip: 'Decrease text size',
+                onPressed: onDecreaseFont,
+              ),
+              SizedBox(
+                width: 42,
+                child: Text(
+                  '${preferences.fontPercentage}%',
+                  key: const Key('reader_font_scale_label'),
+                  textAlign: TextAlign.center,
+                  style: textTheme.labelMedium?.copyWith(
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              _FontStepButton(
+                key: const Key('reader_font_increase_button'),
+                label: 'A+',
+                tooltip: 'Increase text size',
+                onPressed: onIncreaseFont,
+              ),
+              Container(
+                width: 1,
+                height: 20,
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+                color: colorScheme.outlineVariant,
+              ),
+              TextButton.icon(
+                key: const Key('reader_autoscroll_toggle_button'),
+                onPressed: onToggleAutoScroll,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  backgroundColor: isAutoScrolling
+                      ? colorScheme.primaryContainer
+                      : colorScheme.surfaceContainer,
+                  foregroundColor: isAutoScrolling
+                      ? colorScheme.onPrimaryContainer
+                      : colorScheme.onSurface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    side: BorderSide(
+                      color: isAutoScrolling
+                          ? colorScheme.primary
+                          : colorScheme.outlineVariant,
+                    ),
+                  ),
+                  textStyle: textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                icon: Icon(
+                  isAutoScrolling ? Icons.pause : Icons.play_arrow,
+                  size: 16,
+                ),
+                label: Text(isAutoScrolling ? 'Pause' : 'Auto-Scroll'),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                key: const Key('reader_autoscroll_speed_button'),
+                borderRadius: BorderRadius.circular(999),
+                onTap: onCycleSpeed,
+                child: Tooltip(
+                  message:
+                      'Scroll speed: ${speedPreset.label} (tap to change)',
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainer,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: colorScheme.outlineVariant),
+                    ),
+                    child: Text(
+                      speedPreset.shortLabel,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              IconButton(
+                key: const Key('reader_wakelock_toggle_button'),
+                tooltip: keepScreenAwake
+                    ? 'Screen Awake On'
+                    : 'Screen Awake Off',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                style: IconButton.styleFrom(
+                  backgroundColor: keepScreenAwake
+                      ? colorScheme.secondaryContainer
+                      : colorScheme.surfaceContainer,
+                  foregroundColor: keepScreenAwake
+                      ? colorScheme.onSecondaryContainer
+                      : colorScheme.onSurfaceVariant,
+                  side: BorderSide(
+                    color: keepScreenAwake
+                        ? colorScheme.secondary.withValues(alpha: 0.45)
+                        : colorScheme.outlineVariant,
+                  ),
+                ),
+                onPressed: onToggleWakelock,
+                icon: Icon(
+                  keepScreenAwake
+                      ? Icons.wb_sunny_rounded
+                      : Icons.wb_sunny_outlined,
+                  size: 16,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FontStepButton extends StatelessWidget {
+  const _FontStepButton({
+    super.key,
+    required this.label,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final String label;
+  final String tooltip;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final TextTheme textTheme = Theme.of(context).textTheme;
+
+    return Tooltip(
+      message: tooltip,
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          minimumSize: const Size(32, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          side: BorderSide(color: colorScheme.outlineVariant),
+          textStyle: textTheme.labelMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        child: Text(label),
+      ),
     );
   }
 }
@@ -672,10 +1048,15 @@ class _MetaPill extends StatelessWidget {
 }
 
 class _VerseSection extends StatelessWidget {
-  const _VerseSection({required this.verse, required this.showChords});
+  const _VerseSection({
+    required this.verse,
+    required this.showChords,
+    required this.fontScale,
+  });
 
   final HymnVerse verse;
   final bool showChords;
+  final double fontScale;
 
   @override
   Widget build(BuildContext context) {
@@ -689,6 +1070,7 @@ class _VerseSection extends StatelessWidget {
         : isNamedSection
         ? colorScheme.secondary
         : null;
+    final double baseHeadingSize = textTheme.labelMedium?.fontSize ?? 11.5;
 
     return Container(
       decoration: BoxDecoration(
@@ -711,7 +1093,7 @@ class _VerseSection extends StatelessWidget {
               if (accentColor != null)
                 Container(
                   width: 3,
-                  height: 13,
+                  height: 13 * fontScale,
                   margin: const EdgeInsets.only(right: 8),
                   decoration: BoxDecoration(
                     color: accentColor,
@@ -722,6 +1104,7 @@ class _VerseSection extends StatelessWidget {
                 verse.label.toUpperCase(),
                 style: textTheme.labelMedium?.copyWith(
                   color: accentColor ?? colorScheme.onSurfaceVariant,
+                  fontSize: baseHeadingSize * fontScale,
                   letterSpacing: 0.7,
                 ),
               ),
@@ -731,7 +1114,11 @@ class _VerseSection extends StatelessWidget {
           ...verse.lines.map(
             (String line) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: ChordLyricLine(line: line, showChords: showChords),
+              child: ChordLyricLine(
+                line: line,
+                showChords: showChords,
+                fontScale: fontScale,
+              ),
             ),
           ),
         ],

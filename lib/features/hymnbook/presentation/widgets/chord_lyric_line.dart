@@ -118,6 +118,7 @@ class ChordLyricLine extends StatelessWidget {
     super.key,
     required this.line,
     required this.showChords,
+    this.fontScale = 1.0,
   });
 
   /// Raw lyric line possibly containing `[Chord]` annotations.
@@ -126,13 +127,20 @@ class ChordLyricLine extends StatelessWidget {
   /// When `true`, renders chord labels aligned above the lyric line.
   final bool showChords;
 
+  /// Scale factor applied proportionally to both lyric text and chord labels.
+  final double fontScale;
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colorScheme = theme.colorScheme;
-    final TextStyle lyricStyle =
+    final TextStyle baseLyricStyle =
         theme.textTheme.bodyLarge?.copyWith(height: 1.55) ??
         const TextStyle(fontSize: 16, height: 1.55);
+    final double baseLyricSize = baseLyricStyle.fontSize ?? 15;
+    final TextStyle lyricStyle = baseLyricStyle.copyWith(
+      fontSize: baseLyricSize * fontScale,
+    );
 
     if (!showChords) {
       return Text(stripInlineChords(line), style: lyricStyle);
@@ -148,10 +156,16 @@ class ChordLyricLine extends StatelessWidget {
       return Text(line, style: lyricStyle);
     }
 
-    final TextStyle chordStyle = AppTypography.chordStyle(colorScheme.primary);
+    final TextStyle baseChordStyle = AppTypography.chordStyle(
+      colorScheme.primary,
+    );
+    final double baseChordSize = baseChordStyle.fontSize ?? 12;
+    final TextStyle chordStyle = baseChordStyle.copyWith(
+      fontSize: baseChordSize * fontScale,
+    );
 
     return Wrap(
-      runSpacing: 6,
+      runSpacing: 6 * fontScale,
       crossAxisAlignment: WrapCrossAlignment.end,
       children: words
           .map(

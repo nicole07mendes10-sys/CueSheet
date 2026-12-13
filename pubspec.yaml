@@ -41,6 +41,7 @@ dependencies:
   path_provider: ^2.1.6
   file_picker: ^13.6.1
   just_audio: ^0.10.6
+  wakelock_plus: ^1.8.2
 
 dev_dependencies:
   flutter_test:
