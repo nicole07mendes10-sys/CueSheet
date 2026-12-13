@@ -603,6 +603,122 @@ I have already come
     expect(unlabeledVerses[2].label, 'Verse 3');
   });
 
+  test('reconstructTextWithLayoutBreaks ignores TextBlock boundaries and keeps multi-line stanzas together', () {
+    // Replicate ML Kit wrapping every single line in its own TextBlock, with
+    // normal line leading (~7px on 20px height, plus minor height/jitter variance)
+    // inside stanzas and wider blank gaps only between Verse 1, Chorus, and Verse 2.
+    final List<OcrLayoutLine> singleLineBlocks = <OcrLayoutLine>[
+      // Verse 1 (4 lines, blocks 0..3)
+      const OcrLayoutLine(
+        text: 'Verse 1:',
+        boundingBox: Rect.fromLTWH(40, 20, 90, 20),
+        blockIndex: 0,
+      ),
+      const OcrLayoutLine(
+        text: 'Be Thou my Vision O Lord of my heart',
+        boundingBox: Rect.fromLTWH(40, 47, 260, 20),
+        blockIndex: 1,
+      ),
+      const OcrLayoutLine(
+        text: 'Naught be all else to me save that Thou art',
+        boundingBox: Rect.fromLTWH(40, 75, 250, 19),
+        blockIndex: 2,
+      ),
+      const OcrLayoutLine(
+        text: 'Thou my best Thought by day or by night',
+        boundingBox: Rect.fromLTWH(40, 101, 240, 21),
+        blockIndex: 3,
+      ),
+      // Chorus (6 lines, blocks 4..9) separated by wider stanza gap (top 122 -> 152)
+      const OcrLayoutLine(
+        text: 'Chorus:',
+        boundingBox: Rect.fromLTWH(40, 152, 85, 20),
+        blockIndex: 4,
+      ),
+      const OcrLayoutLine(
+        text: 'Waking or sleeping Thy presence my light',
+        boundingBox: Rect.fromLTWH(40, 179, 255, 20),
+        blockIndex: 5,
+      ),
+      const OcrLayoutLine(
+        text: 'Riches I heed not nor vain empty praise',
+        boundingBox: Rect.fromLTWH(40, 206, 250, 20),
+        blockIndex: 6,
+      ),
+      const OcrLayoutLine(
+        text: 'Thou mine Inheritance now and always',
+        boundingBox: Rect.fromLTWH(40, 234, 245, 20),
+        blockIndex: 7,
+      ),
+      const OcrLayoutLine(
+        text: 'Thou and Thou only first in my heart',
+        boundingBox: Rect.fromLTWH(40, 261, 235, 20),
+        blockIndex: 8,
+      ),
+      const OcrLayoutLine(
+        text: 'High King of Heaven my Treasure Thou art',
+        boundingBox: Rect.fromLTWH(40, 288, 260, 20),
+        blockIndex: 9,
+      ),
+      // Verse 2 (4 lines, blocks 10..13) separated by wider stanza gap (top 308 -> 338)
+      const OcrLayoutLine(
+        text: 'Verse 2:',
+        boundingBox: Rect.fromLTWH(40, 338, 90, 20),
+        blockIndex: 10,
+      ),
+      const OcrLayoutLine(
+        text: 'High King of Heaven my victory won',
+        boundingBox: Rect.fromLTWH(40, 365, 240, 20),
+        blockIndex: 11,
+      ),
+      const OcrLayoutLine(
+        text: 'May I reach Heavens joys O bright Heavens Sun',
+        boundingBox: Rect.fromLTWH(40, 392, 265, 20),
+        blockIndex: 12,
+      ),
+      const OcrLayoutLine(
+        text: 'Heart of my own heart whatever befall',
+        boundingBox: Rect.fromLTWH(40, 420, 235, 20),
+        blockIndex: 13,
+      ),
+    ];
+
+    final String reconstructed = reconstructTextWithLayoutBreaks(
+      singleLineBlocks,
+    );
+    final HymnOcrResult formatted = formatRecognizedHymnText(reconstructed);
+    expect(formatted.hasLyrics, isTrue);
+
+    final List<HymnVerse> cards = parseHymnVerses(formatted.formattedVersesText);
+    expect(cards.length, 3);
+
+    expect(cards[0].label, 'Verse 1');
+    expect(cards[0].isChorus, isFalse);
+    expect(cards[0].lines, <String>[
+      'Be Thou my Vision O Lord of my heart',
+      'Naught be all else to me save that Thou art',
+      'Thou my best Thought by day or by night',
+    ]);
+
+    expect(cards[1].label, 'Chorus');
+    expect(cards[1].isChorus, isTrue);
+    expect(cards[1].lines, <String>[
+      'Waking or sleeping Thy presence my light',
+      'Riches I heed not nor vain empty praise',
+      'Thou mine Inheritance now and always',
+      'Thou and Thou only first in my heart',
+      'High King of Heaven my Treasure Thou art',
+    ]);
+
+    expect(cards[2].label, 'Verse 2');
+    expect(cards[2].isChorus, isFalse);
+    expect(cards[2].lines, <String>[
+      'High King of Heaven my victory won',
+      'May I reach Heavens joys O bright Heavens Sun',
+      'Heart of my own heart whatever befall',
+    ]);
+  });
+
   testWidgets(
     'HymnEditorScreen scans lyrics into empty fields and supports append/replace/errors',
     (WidgetTester tester) async {

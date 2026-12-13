@@ -88,21 +88,11 @@ class MlKitHymnOcrService implements HymnOcrService {
     if (recognized.blocks.isEmpty) {
       return recognized.text;
     }
-    final List<OcrLayoutLine> layoutLines = <OcrLayoutLine>[];
-    for (int blockIndex = 0;
-        blockIndex < recognized.blocks.length;
-        blockIndex++) {
-      final TextBlock block = recognized.blocks[blockIndex];
-      for (final TextLine line in block.lines) {
-        layoutLines.add(
-          OcrLayoutLine(
-            text: line.text,
-            boundingBox: line.boundingBox,
-            blockIndex: blockIndex,
-          ),
-        );
-      }
-    }
+    final List<OcrLayoutLine> layoutLines = <OcrLayoutLine>[
+      for (final TextBlock block in recognized.blocks)
+        for (final TextLine line in block.lines)
+          OcrLayoutLine(text: line.text, boundingBox: line.boundingBox),
+    ];
     return reconstructTextWithLayoutBreaks(layoutLines);
   }
 }

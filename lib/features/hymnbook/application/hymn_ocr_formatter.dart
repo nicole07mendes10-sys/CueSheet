@@ -6,14 +6,14 @@ import '../domain/hymn.dart';
 import '../domain/hymn_ocr_result.dart';
 
 /// Lightweight layout line representation used to reconstruct visual paragraph
-/// breaks from ML Kit `TextBlock` and `TextLine` bounding boxes.
+/// breaks from ML Kit `TextLine` bounding boxes.
 @immutable
 final class OcrLayoutLine {
   /// Creates an immutable [OcrLayoutLine].
   const OcrLayoutLine({
     required this.text,
     required this.boundingBox,
-    required this.blockIndex,
+    this.blockIndex = 0,
   });
 
   /// Recognized line text.
@@ -22,13 +22,14 @@ final class OcrLayoutLine {
   /// Bounding rectangle in image coordinates.
   final Rect boundingBox;
 
-  /// Index of the parent `TextBlock` in ML Kit output.
+  /// Optional parent `TextBlock` index (ignored during layout reconstruction).
   final int blockIndex;
 }
 
 /// Reconstructs raw OCR text from [rawLines], preserving visual paragraph breaks
-/// (`\n\n`) whenever consecutive lines have noticeably larger vertical gaps
-/// than normal line spacing or belong to vertically separated blocks.
+/// (`\n\n`) only when consecutive visual rows show both a significantly larger
+/// vertical pitch jump and genuine blank vertical space compared to the page's
+/// normal line spacing. ML Kit `TextBlock` boundaries are ignored.
 String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
   final List<OcrLayoutLine> nonEmpty = rawLines
       .where((OcrLayoutLine line) => line.text.trim().isNotEmpty)
@@ -40,13 +41,14 @@ String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
   final List<OcrLayoutLine> sorted = List<OcrLayoutLine>.of(nonEmpty)
     ..sort((OcrLayoutLine a, OcrLayoutLine b) {
       final double minHeight = math.min(
-        math.max(a.boundingBox.height, 8),
-        math.max(b.boundingBox.height, 8),
+        math.max(a.boundingBox.height, 8.0),
+        math.max(b.boundingBox.height, 8.0),
       );
-      if ((a.boundingBox.top - b.boundingBox.top).abs() <= minHeight * 0.45) {
+      if ((a.boundingBox.center.dy - b.boundingBox.center.dy).abs() <=
+          minHeight * 0.45) {
         return a.boundingBox.left.compareTo(b.boundingBox.left);
       }
-      return a.boundingBox.top.compareTo(b.boundingBox.top);
+      return a.boundingBox.center.dy.compareTo(b.boundingBox.center.dy);
     });
 
   // Merge margin-aligned fragments on the same visual row (e.g. `(a)` in left
@@ -60,10 +62,12 @@ String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
     final OcrLayoutLine prev = visualRows.last;
     if (_isSameVisualRow(prev.boundingBox, line.boundingBox)) {
       final Rect mergedBox = prev.boundingBox.expandToInclude(line.boundingBox);
+      final String mergedText = prev.boundingBox.left <= line.boundingBox.left
+          ? '${prev.text.trim()} ${line.text.trim()}'
+          : '${line.text.trim()} ${prev.text.trim()}';
       visualRows[visualRows.length - 1] = OcrLayoutLine(
-        text: '${prev.text.trim()} ${line.text.trim()}',
+        text: mergedText,
         boundingBox: mergedBox,
-        blockIndex: prev.blockIndex,
       );
     } else {
       visualRows.add(line);
@@ -74,24 +78,34 @@ String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
     return visualRows.first.text.trim();
   }
 
-  final double medianHeight = _median(
+  final double medianLineHeight = _median(
     visualRows
         .map((OcrLayoutLine row) => math.max(row.boundingBox.height, 8.0))
         .toList(growable: false),
   );
 
-  final List<double> normalGaps = <double>[];
+  final List<double> pitches = <double>[];
+  final List<double> gaps = <double>[];
   for (int i = 1; i < visualRows.length; i++) {
-    final double gap =
-        visualRows[i].boundingBox.top - visualRows[i - 1].boundingBox.bottom;
-    if (gap >= 0 && gap <= medianHeight * 1.1) {
-      normalGaps.add(gap);
+    final Rect prevBox = visualRows[i - 1].boundingBox;
+    final Rect nextBox = visualRows[i].boundingBox;
+    final double pitch = nextBox.center.dy - prevBox.center.dy;
+    if (pitch > 0) {
+      pitches.add(pitch);
     }
+    gaps.add(math.max(0.0, nextBox.top - prevBox.bottom));
   }
-  final double standardGap = normalGaps.isEmpty
-      ? medianHeight * 0.25
-      : _median(normalGaps);
-  final double standardStep = medianHeight + standardGap;
+
+  // Use the ~40th percentile of consecutive centerY pitches so wider stanza
+  // gaps do not inflate the page's baseline line-to-line pitch.
+  final double normalPitch = pitches.isEmpty
+      ? medianLineHeight * 1.2
+      : _lowerPercentile(pitches, 0.4);
+  final double normalGap = _median(gaps);
+  final double minVisibleBlankGap = math.max(
+    normalGap * 1.5,
+    medianLineHeight * 0.65,
+  );
 
   final StringBuffer buffer = StringBuffer()
     ..write(visualRows.first.text.trim());
@@ -99,20 +113,14 @@ String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
   for (int i = 1; i < visualRows.length; i++) {
     final OcrLayoutLine prev = visualRows[i - 1];
     final OcrLayoutLine next = visualRows[i];
-    final double gap = next.boundingBox.top - prev.boundingBox.bottom;
-    final double step = next.boundingBox.top - prev.boundingBox.top;
+    final double rowPitch =
+        next.boundingBox.center.dy - prev.boundingBox.center.dy;
+    final double rowGap = next.boundingBox.top - prev.boundingBox.bottom;
 
-    final bool hasLargeGap =
-        step > standardStep * 1.45 ||
-        gap > math.max(standardGap * 1.8, medianHeight * 0.65);
-    final bool hasBlockSeparation =
-        next.blockIndex != prev.blockIndex && gap > medianHeight * 0.25;
+    final bool isParagraphBreak =
+        rowPitch > normalPitch * 1.45 && rowGap > minVisibleBlankGap;
 
-    if (hasLargeGap || hasBlockSeparation) {
-      buffer.write('\n\n');
-    } else {
-      buffer.write('\n');
-    }
+    buffer.write(isParagraphBreak ? '\n\n' : '\n');
     buffer.write(next.text.trim());
   }
 
@@ -127,7 +135,23 @@ bool _isSameVisualRow(Rect a, Rect b) {
   final double overlapTop = math.max(a.top, b.top);
   final double overlapBottom = math.min(a.bottom, b.bottom);
   final double overlap = overlapBottom - overlapTop;
-  return overlap >= minHeight * 0.45 && b.left >= a.left;
+  return overlap >= minHeight * 0.45 ||
+      (a.center.dy - b.center.dy).abs() <= minHeight * 0.45;
+}
+
+double _lowerPercentile(List<double> values, double percentile) {
+  if (values.isEmpty) {
+    return 0;
+  }
+  final List<double> sorted = List<double>.of(values)..sort();
+  if (sorted.length == 1) {
+    return sorted.first;
+  }
+  final int index = ((sorted.length - 1) * percentile).floor().clamp(
+    0,
+    sorted.length - 1,
+  );
+  return sorted[index];
 }
 
 double _median(List<double> values) {
@@ -164,7 +188,7 @@ final RegExp _namedSectionPattern = RegExp(
 // Explicit verse markers (standalone or inline):
 // Verse 1:, Verse 1, V1:, V1., 1., 1), (1), (a)-(z), a)-z), a.-h.
 final RegExp _verseWordPattern = RegExp(
-  r'^(?:verse\s*\d*|v\s*\d+)(?:\s*[:.\-–—]|\s+|$)(.*)$',
+  r'^(?:verse\s*\d+(?:\s*[:.\-–—]|\s+|$)|verse\s*[:.\-–—]|verse$|v\s*\d+(?:\s*[:.\-–—]|\s+|$))(.*)$',
   caseSensitive: false,
 );
 final RegExp _numberedVersePattern = RegExp(
