@@ -52,7 +52,10 @@ class MlKitHymnOcrService implements HymnOcrService {
         final RecognizedText recognized = await recognizer.processImage(
           inputImage,
         );
-        return formatRecognizedHymnText(recognized.text);
+        final String reconstructed = _extractLayoutText(recognized);
+        return formatRecognizedHymnText(
+          reconstructed.isEmpty ? recognized.text : reconstructed,
+        );
       } finally {
         await recognizer.close();
       }
@@ -79,5 +82,27 @@ class MlKitHymnOcrService implements HymnOcrService {
         errorMessage: 'Unexpected error while scanning the hymn image.',
       );
     }
+  }
+
+  String _extractLayoutText(RecognizedText recognized) {
+    if (recognized.blocks.isEmpty) {
+      return recognized.text;
+    }
+    final List<OcrLayoutLine> layoutLines = <OcrLayoutLine>[];
+    for (int blockIndex = 0;
+        blockIndex < recognized.blocks.length;
+        blockIndex++) {
+      final TextBlock block = recognized.blocks[blockIndex];
+      for (final TextLine line in block.lines) {
+        layoutLines.add(
+          OcrLayoutLine(
+            text: line.text,
+            boundingBox: line.boundingBox,
+            blockIndex: blockIndex,
+          ),
+        );
+      }
+    }
+    return reconstructTextWithLayoutBreaks(layoutLines);
   }
 }

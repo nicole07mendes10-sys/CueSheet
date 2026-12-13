@@ -452,14 +452,25 @@ class _VerseSection extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colorScheme = theme.colorScheme;
     final TextTheme textTheme = theme.textTheme;
+    final bool isNamedSection =
+        !verse.isChorus && !verse.label.toLowerCase().startsWith('verse');
+    final Color? accentColor = verse.isChorus
+        ? colorScheme.primary
+        : isNamedSection
+        ? colorScheme.secondary
+        : null;
 
     return Container(
       decoration: BoxDecoration(
-        color: verse.isChorus
+        color: verse.isChorus || isNamedSection
             ? colorScheme.surfaceContainer
             : colorScheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colorScheme.outlineVariant),
+        border: Border.all(
+          color: isNamedSection
+              ? colorScheme.secondary.withValues(alpha: 0.35)
+              : colorScheme.outlineVariant,
+        ),
       ),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
@@ -467,22 +478,20 @@ class _VerseSection extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              if (verse.isChorus)
+              if (accentColor != null)
                 Container(
                   width: 3,
                   height: 13,
                   margin: const EdgeInsets.only(right: 8),
                   decoration: BoxDecoration(
-                    color: colorScheme.primary,
+                    color: accentColor,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               Text(
                 verse.label.toUpperCase(),
                 style: textTheme.labelMedium?.copyWith(
-                  color: verse.isChorus
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
+                  color: accentColor ?? colorScheme.onSurfaceVariant,
                   letterSpacing: 0.7,
                 ),
               ),

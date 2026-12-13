@@ -440,6 +440,169 @@ Waking or sleeping, Thy presence my light.
     expect(empty.status, HymnOcrStatus.emptyText);
   });
 
+  test('reconstructTextWithLayoutBreaks preserves visual paragraph and block gaps', () {
+    const List<OcrLayoutLine> layoutLines = <OcrLayoutLine>[
+      OcrLayoutLine(
+        text: 'Line one of first stanza',
+        boundingBox: Rect.fromLTWH(40, 20, 220, 20),
+        blockIndex: 0,
+      ),
+      // Deliberately out of order vertically + margin label on same row as line 2.
+      OcrLayoutLine(
+        text: 'First verse begins here',
+        boundingBox: Rect.fromLTWH(76, 100, 200, 20),
+        blockIndex: 0,
+      ),
+      OcrLayoutLine(
+        text: '(a)',
+        boundingBox: Rect.fromLTWH(32, 100, 28, 20),
+        blockIndex: 0,
+      ),
+      OcrLayoutLine(
+        text: 'Line two of first stanza',
+        boundingBox: Rect.fromLTWH(40, 44, 220, 20),
+        blockIndex: 0,
+      ),
+      // New block separated below.
+      OcrLayoutLine(
+        text: 'Ch: Sing praise to the Lord',
+        boundingBox: Rect.fromLTWH(40, 168, 220, 20),
+        blockIndex: 1,
+      ),
+      OcrLayoutLine(
+        text: 'Forevermore amen',
+        boundingBox: Rect.fromLTWH(40, 192, 180, 20),
+        blockIndex: 1,
+      ),
+    ];
+
+    final String reconstructed = reconstructTextWithLayoutBreaks(layoutLines);
+    expect(
+      reconstructed,
+      'Line one of first stanza\n'
+      'Line two of first stanza\n\n'
+      '(a) First verse begins here\n\n'
+      'Ch: Sing praise to the Lord\n'
+      'Forevermore amen',
+    );
+  });
+
+  test('formatRecognizedHymnText and parseHymnVerses split Ch:, (a)/(b)/(c), (bridge), and unlabeled stanzas', () {
+    // 1. Hymn starting with Ch: before (a)/(b)/(c) and (bridge), both inline and standalone.
+    const String shorthandHymn = '''
+Ch: Here I am, Lord, is it I, Lord?
+I have heard You calling in the night.
+
+(a) I, the Lord of sea and sky,
+I have heard my people cry.
+
+(b)
+I, the Lord of snow and rain,
+I have borne my people's pain.
+
+(bridge) You are holy, worthy is Your name
+Forever You will reign.
+
+(c) I, the Lord of wind and flame,
+I will tend the poor and lame.
+''';
+
+    final HymnOcrResult shorthandResult = formatRecognizedHymnText(shorthandHymn);
+    expect(shorthandResult.suggestedTitle, isNull);
+    expect(
+      shorthandResult.formattedVersesText,
+      'Chorus:\n'
+      'Here I am, Lord, is it I, Lord?\n'
+      'I have heard You calling in the night.\n\n'
+      'Verse 1:\n'
+      'I, the Lord of sea and sky,\n'
+      'I have heard my people cry.\n\n'
+      'Verse 2:\n'
+      'I, the Lord of snow and rain,\n'
+      "I have borne my people's pain.\n\n"
+      'Bridge:\n'
+      'You are holy, worthy is Your name\n'
+      'Forever You will reign.\n\n'
+      'Verse 3:\n'
+      'I, the Lord of wind and flame,\n'
+      'I will tend the poor and lame.',
+    );
+
+    final List<HymnVerse> roundTrip = parseHymnVerses(
+      shorthandResult.formattedVersesText,
+    );
+    expect(roundTrip.length, 5);
+    expect(roundTrip[0].label, 'Chorus');
+    expect(roundTrip[0].isChorus, isTrue);
+    expect(roundTrip[1].label, 'Verse 1');
+    expect(roundTrip[1].isChorus, isFalse);
+    expect(roundTrip[2].label, 'Verse 2');
+    expect(roundTrip[3].label, 'Bridge');
+    expect(roundTrip[3].isChorus, isFalse);
+    expect(roundTrip[4].label, 'Verse 3');
+
+    // Also parse manual shorthand directly without running OCR formatter first.
+    final List<HymnVerse> directShorthand = parseHymnVerses('''
+(Ch) Praise Him in the morning
+a) Let every heart rejoice
+Pre-Chorus: Lift your voice
+Coda: Amen and amen
+Ending: Peace be with you
+''');
+    expect(directShorthand.map((HymnVerse v) => v.label).toList(), <String>[
+      'Chorus',
+      'Verse 1',
+      'Pre-Chorus',
+      'Coda',
+      'Ending',
+    ]);
+    expect(directShorthand[0].isChorus, isTrue);
+    expect(directShorthand[2].isChorus, isFalse);
+
+    // 2. Single-line markers like Ch:, (a), or (bridge) must not become suggestedTitle.
+    final HymnOcrResult markerFirst = formatRecognizedHymnText('''
+Ch:
+
+Sing a new song unto the Lord
+Let your song be sung from mountains high
+
+(a)
+
+Yahweh's people dance for joy
+O come before the Lord
+''');
+    expect(markerFirst.suggestedTitle, isNull);
+    final List<HymnVerse> markerVerses = parseHymnVerses(
+      markerFirst.formattedVersesText,
+    );
+    expect(markerVerses.length, 2);
+    expect(markerVerses[0].label, 'Chorus');
+    expect(markerVerses[0].isChorus, isTrue);
+    expect(markerVerses[1].label, 'Verse 1');
+    expect(markerVerses[1].isChorus, isFalse);
+
+    // 3. Unlabeled paragraphs separated only by blank lines become Verse 1, Verse 2, Verse 3.
+    const String unlabeled = '''
+Amazing grace how sweet the sound
+That saved a wretch like me
+
+Twas grace that taught my heart to fear
+And grace my fears relieved
+
+Through many dangers toils and snares
+I have already come
+''';
+    final HymnOcrResult unlabeledResult = formatRecognizedHymnText(unlabeled);
+    expect(unlabeledResult.suggestedTitle, isNull);
+    final List<HymnVerse> unlabeledVerses = parseHymnVerses(
+      unlabeledResult.formattedVersesText,
+    );
+    expect(unlabeledVerses.length, 3);
+    expect(unlabeledVerses[0].label, 'Verse 1');
+    expect(unlabeledVerses[1].label, 'Verse 2');
+    expect(unlabeledVerses[2].label, 'Verse 3');
+  });
+
   testWidgets(
     'HymnEditorScreen scans lyrics into empty fields and supports append/replace/errors',
     (WidgetTester tester) async {

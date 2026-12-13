@@ -1,18 +1,346 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../domain/hymn.dart';
 import '../domain/hymn_ocr_result.dart';
+
+/// Lightweight layout line representation used to reconstruct visual paragraph
+/// breaks from ML Kit `TextBlock` and `TextLine` bounding boxes.
+@immutable
+final class OcrLayoutLine {
+  /// Creates an immutable [OcrLayoutLine].
+  const OcrLayoutLine({
+    required this.text,
+    required this.boundingBox,
+    required this.blockIndex,
+  });
+
+  /// Recognized line text.
+  final String text;
+
+  /// Bounding rectangle in image coordinates.
+  final Rect boundingBox;
+
+  /// Index of the parent `TextBlock` in ML Kit output.
+  final int blockIndex;
+}
+
+/// Reconstructs raw OCR text from [rawLines], preserving visual paragraph breaks
+/// (`\n\n`) whenever consecutive lines have noticeably larger vertical gaps
+/// than normal line spacing or belong to vertically separated blocks.
+String reconstructTextWithLayoutBreaks(List<OcrLayoutLine> rawLines) {
+  final List<OcrLayoutLine> nonEmpty = rawLines
+      .where((OcrLayoutLine line) => line.text.trim().isNotEmpty)
+      .toList(growable: false);
+  if (nonEmpty.isEmpty) {
+    return '';
+  }
+
+  final List<OcrLayoutLine> sorted = List<OcrLayoutLine>.of(nonEmpty)
+    ..sort((OcrLayoutLine a, OcrLayoutLine b) {
+      final double minHeight = math.min(
+        math.max(a.boundingBox.height, 8),
+        math.max(b.boundingBox.height, 8),
+      );
+      if ((a.boundingBox.top - b.boundingBox.top).abs() <= minHeight * 0.45) {
+        return a.boundingBox.left.compareTo(b.boundingBox.left);
+      }
+      return a.boundingBox.top.compareTo(b.boundingBox.top);
+    });
+
+  // Merge margin-aligned fragments on the same visual row (e.g. `(a)` in left
+  // margin + `The Savior is waiting` to its right) before computing row gaps.
+  final List<OcrLayoutLine> visualRows = <OcrLayoutLine>[];
+  for (final OcrLayoutLine line in sorted) {
+    if (visualRows.isEmpty) {
+      visualRows.add(line);
+      continue;
+    }
+    final OcrLayoutLine prev = visualRows.last;
+    if (_isSameVisualRow(prev.boundingBox, line.boundingBox)) {
+      final Rect mergedBox = prev.boundingBox.expandToInclude(line.boundingBox);
+      visualRows[visualRows.length - 1] = OcrLayoutLine(
+        text: '${prev.text.trim()} ${line.text.trim()}',
+        boundingBox: mergedBox,
+        blockIndex: prev.blockIndex,
+      );
+    } else {
+      visualRows.add(line);
+    }
+  }
+
+  if (visualRows.length == 1) {
+    return visualRows.first.text.trim();
+  }
+
+  final double medianHeight = _median(
+    visualRows
+        .map((OcrLayoutLine row) => math.max(row.boundingBox.height, 8.0))
+        .toList(growable: false),
+  );
+
+  final List<double> normalGaps = <double>[];
+  for (int i = 1; i < visualRows.length; i++) {
+    final double gap =
+        visualRows[i].boundingBox.top - visualRows[i - 1].boundingBox.bottom;
+    if (gap >= 0 && gap <= medianHeight * 1.1) {
+      normalGaps.add(gap);
+    }
+  }
+  final double standardGap = normalGaps.isEmpty
+      ? medianHeight * 0.25
+      : _median(normalGaps);
+  final double standardStep = medianHeight + standardGap;
+
+  final StringBuffer buffer = StringBuffer()
+    ..write(visualRows.first.text.trim());
+
+  for (int i = 1; i < visualRows.length; i++) {
+    final OcrLayoutLine prev = visualRows[i - 1];
+    final OcrLayoutLine next = visualRows[i];
+    final double gap = next.boundingBox.top - prev.boundingBox.bottom;
+    final double step = next.boundingBox.top - prev.boundingBox.top;
+
+    final bool hasLargeGap =
+        step > standardStep * 1.45 ||
+        gap > math.max(standardGap * 1.8, medianHeight * 0.65);
+    final bool hasBlockSeparation =
+        next.blockIndex != prev.blockIndex && gap > medianHeight * 0.25;
+
+    if (hasLargeGap || hasBlockSeparation) {
+      buffer.write('\n\n');
+    } else {
+      buffer.write('\n');
+    }
+    buffer.write(next.text.trim());
+  }
+
+  return buffer.toString();
+}
+
+bool _isSameVisualRow(Rect a, Rect b) {
+  final double minHeight = math.min(
+    math.max(a.height, 8.0),
+    math.max(b.height, 8.0),
+  );
+  final double overlapTop = math.max(a.top, b.top);
+  final double overlapBottom = math.min(a.bottom, b.bottom);
+  final double overlap = overlapBottom - overlapTop;
+  return overlap >= minHeight * 0.45 && b.left >= a.left;
+}
+
+double _median(List<double> values) {
+  if (values.isEmpty) {
+    return 0;
+  }
+  final List<double> sorted = List<double>.of(values)..sort();
+  final int mid = sorted.length ~/ 2;
+  if (sorted.length.isOdd) {
+    return sorted[mid];
+  }
+  return (sorted[mid - 1] + sorted[mid]) / 2.0;
+}
 
 final RegExp _multiWhitespace = RegExp(r'[ \t]+');
 final RegExp _strayArtifactLine = RegExp(r'^[\|\•\·\~\`\_\=\*\-\—]+$');
 final RegExp _standalonePageNumber = RegExp(r'^\d{1,3}$');
-final RegExp _leadingNumberedStanza = RegExp(r'^(\d{1,2})[.)]\s+(.+)$');
 final RegExp _titleNumberPrefix = RegExp(r'^\d{1,4}[.\-:\s]+(.+)$');
-final RegExp _sectionHeadingLine = RegExp(
-  r'^(verse\s*\d*|chorus|refrain|bridge|intro|outro)\s*:?$',
+
+// Chorus / Refrain markers (standalone or inline):
+// Ch:, Ch., Ch -, Ch <text>, Chorus:, Chorus, (Chorus), (Ch), Ref:, Refrain:, (Refrain)
+final RegExp _chorusMarkerPattern = RegExp(
+  r'^(?:\(\s*(?:chorus|ch|refrain|ref)\s*\)|(?:chorus|ch|refrain|ref)\s*[:.\-–—]|(?:chorus|ch|refrain|ref)$|ch\s+)(.*)$',
   caseSensitive: false,
 );
+
+// Named non-chorus sections (standalone or inline):
+// (bridge), Bridge:, Bridge, (pre-chorus), Pre-Chorus:, (coda), Coda:, (ending), Ending:, (intro), Intro:, (outro), Outro:
+final RegExp _namedSectionPattern = RegExp(
+  r'^(?:\(\s*(bridge|pre[-\s]?chorus|coda|ending|intro|outro|tag)\s*\)|(bridge|pre[-\s]?chorus|coda|ending|intro|outro|tag)\s*[:.\-–—]|(bridge|pre[-\s]?chorus|coda|ending|intro|outro|tag)$)(.*)$',
+  caseSensitive: false,
+);
+
+// Explicit verse markers (standalone or inline):
+// Verse 1:, Verse 1, V1:, V1., 1., 1), (1), (a)-(z), a)-z), a.-h.
+final RegExp _verseWordPattern = RegExp(
+  r'^(?:verse\s*\d*|v\s*\d+)(?:\s*[:.\-–—]|\s+|$)(.*)$',
+  caseSensitive: false,
+);
+final RegExp _numberedVersePattern = RegExp(
+  r'^(?:\(\s*\d{1,2}\s*\)|\d{1,2}\s*[.)])(?:\s+(.*)|$)$',
+);
+final RegExp _parenLetterVersePattern = RegExp(
+  r'^\(\s*([a-z])\s*\)(?:\s*[:.\-–—]?\s*(.*)|$)$',
+  caseSensitive: false,
+);
+final RegExp _suffixedLetterVersePattern = RegExp(
+  r'^(?:([a-z])\s*\)|([a-h])\s*\.)(?:\s+(.*)|$)$',
+  caseSensitive: false,
+);
+
+@immutable
+final class _MatchedSectionMarker {
+  const _MatchedSectionMarker({
+    required this.normalizedLabel,
+    required this.isVerse,
+    required this.isChorus,
+    required this.inlineRemainder,
+  });
+
+  final String normalizedLabel;
+  final bool isVerse;
+  final bool isChorus;
+  final String inlineRemainder;
+}
+
+_MatchedSectionMarker? _matchSectionMarker(String rawLine) {
+  final String line = rawLine.trim();
+  if (line.isEmpty) {
+    return null;
+  }
+
+  final RegExpMatch? chorusMatch = _chorusMarkerPattern.firstMatch(line);
+  if (chorusMatch != null) {
+    return _MatchedSectionMarker(
+      normalizedLabel: 'Chorus',
+      isVerse: false,
+      isChorus: true,
+      inlineRemainder: (chorusMatch.group(1) ?? '').trim(),
+    );
+  }
+
+  final RegExpMatch? namedMatch = _namedSectionPattern.firstMatch(line);
+  if (namedMatch != null) {
+    final String rawKind =
+        (namedMatch.group(1) ??
+                namedMatch.group(2) ??
+                namedMatch.group(3) ??
+                '')
+            .trim();
+    return _MatchedSectionMarker(
+      normalizedLabel: _formatSectionName(rawKind),
+      isVerse: false,
+      isChorus: false,
+      inlineRemainder: (namedMatch.group(4) ?? '').trim(),
+    );
+  }
+
+  final RegExpMatch? verseWordMatch = _verseWordPattern.firstMatch(line);
+  if (verseWordMatch != null) {
+    return _MatchedSectionMarker(
+      normalizedLabel: 'Verse',
+      isVerse: true,
+      isChorus: false,
+      inlineRemainder: (verseWordMatch.group(1) ?? '').trim(),
+    );
+  }
+
+  final RegExpMatch? numberedMatch = _numberedVersePattern.firstMatch(line);
+  if (numberedMatch != null) {
+    return _MatchedSectionMarker(
+      normalizedLabel: 'Verse',
+      isVerse: true,
+      isChorus: false,
+      inlineRemainder: (numberedMatch.group(1) ?? '').trim(),
+    );
+  }
+
+  final RegExpMatch? parenLetterMatch = _parenLetterVersePattern.firstMatch(
+    line,
+  );
+  if (parenLetterMatch != null) {
+    return _MatchedSectionMarker(
+      normalizedLabel: 'Verse',
+      isVerse: true,
+      isChorus: false,
+      inlineRemainder: (parenLetterMatch.group(2) ?? '').trim(),
+    );
+  }
+
+  final RegExpMatch? letterMatch = _suffixedLetterVersePattern.firstMatch(line);
+  if (letterMatch != null) {
+    return _MatchedSectionMarker(
+      normalizedLabel: 'Verse',
+      isVerse: true,
+      isChorus: false,
+      inlineRemainder: (letterMatch.group(3) ?? '').trim(),
+    );
+  }
+
+  return null;
+}
+
+String _formatSectionName(String raw) {
+  final String lower = raw.toLowerCase().replaceAll(RegExp(r'\s+'), '-');
+  if (lower == 'prechorus' || lower == 'pre-chorus') {
+    return 'Pre-Chorus';
+  }
+  if (lower.isEmpty) {
+    return 'Section';
+  }
+  return '${lower[0].toUpperCase()}${lower.substring(1)}';
+}
 
 /// Cleans raw OCR output into verse blocks compatible with `parseHymnVerses`
 /// and optionally extracts a clean title suggestion.
 HymnOcrResult formatRecognizedHymnText(String rawText) {
+  final List<String> cleanedLines = _cleanRawLines(rawText);
+  if (cleanedLines.isEmpty) {
+    return HymnOcrResult.error(
+      status: HymnOcrStatus.emptyText,
+      rawText: rawText,
+      errorMessage: 'No readable lyrics were detected in that image.',
+    );
+  }
+
+  final List<List<String>> rawBlocks = _splitIntoBlocks(cleanedLines);
+  String? suggestedTitle;
+
+  if (rawBlocks.length >= 2 && _looksLikeStandaloneTitle(rawBlocks.first)) {
+    final List<String> titleBlock = rawBlocks.removeAt(0);
+    suggestedTitle = _cleanTitleCandidate(titleBlock.first);
+  }
+
+  final List<HymnVerse> sections = _buildSectionsFromBlocks(rawBlocks);
+  if (sections.isEmpty) {
+    return HymnOcrResult.error(
+      status: HymnOcrStatus.emptyText,
+      rawText: rawText,
+      errorMessage: 'No readable lyrics were detected in that image.',
+    );
+  }
+
+  final String formattedVersesText = sections
+      .map(
+        (HymnVerse section) => '${section.label}:\n${section.lines.join('\n')}',
+      )
+      .join('\n\n')
+      .trim();
+
+  return HymnOcrResult.success(
+    rawText: rawText,
+    formattedVersesText: formattedVersesText,
+    suggestedTitle: suggestedTitle,
+  );
+}
+
+/// Parses multi-line editor or OCR [input] into immutable [HymnVerse] cards,
+/// handling both `Verse 1:`/`Chorus:`/`Bridge:` headings and shorthand markers
+/// (`Ch:`, `(a)`, `(b)`, `(bridge)`, or unlabeled blank-line paragraphs).
+List<HymnVerse> parseHymnSections(String input) {
+  final List<String> cleanedLines = _cleanRawLines(
+    input,
+    stripPageNumbers: false,
+  );
+  if (cleanedLines.isEmpty) {
+    return const <HymnVerse>[];
+  }
+  final List<List<String>> rawBlocks = _splitIntoBlocks(cleanedLines);
+  return _buildSectionsFromBlocks(rawBlocks);
+}
+
+List<String> _cleanRawLines(String rawText, {bool stripPageNumbers = true}) {
   final String normalizedNewlines = rawText
       .replaceAll('\r\n', '\n')
       .replaceAll('\r', '\n');
@@ -28,8 +356,10 @@ HymnOcrResult formatRecognizedHymnText(String rawText) {
       }
       continue;
     }
-    if (_strayArtifactLine.hasMatch(line) ||
-        _standalonePageNumber.hasMatch(line)) {
+    if (_strayArtifactLine.hasMatch(line)) {
+      continue;
+    }
+    if (stripPageNumbers && _standalonePageNumber.hasMatch(line)) {
       continue;
     }
     cleanedLines.add(line);
@@ -38,74 +368,7 @@ HymnOcrResult formatRecognizedHymnText(String rawText) {
   while (cleanedLines.isNotEmpty && cleanedLines.last.isEmpty) {
     cleanedLines.removeLast();
   }
-
-  if (cleanedLines.isEmpty) {
-    return HymnOcrResult.error(
-      status: HymnOcrStatus.emptyText,
-      rawText: rawText,
-      errorMessage: 'No readable lyrics were detected in that image.',
-    );
-  }
-
-  final List<List<String>> blocks = _splitIntoBlocks(cleanedLines);
-  String? suggestedTitle;
-
-  if (blocks.length >= 2 && _looksLikeStandaloneTitle(blocks.first)) {
-    final List<String> titleBlock = blocks.removeAt(0);
-    suggestedTitle = _cleanTitleCandidate(titleBlock.first);
-  }
-
-  final List<String> formattedBlocks = <String>[];
-  int autoVerseNumber = 1;
-
-  for (final List<String> block in blocks) {
-    if (block.isEmpty) {
-      continue;
-    }
-    final List<String> formattedLines = List<String>.of(block);
-    final String first = formattedLines.first;
-
-    if (_sectionHeadingLine.hasMatch(first)) {
-      final String normalizedHeading = first.endsWith(':')
-          ? first
-          : '$first:';
-      formattedLines[0] = _capitalizeHeading(normalizedHeading);
-      if (formattedLines.length > 1) {
-        formattedBlocks.add(formattedLines.join('\n'));
-      }
-      continue;
-    }
-
-    final RegExpMatch? numberedMatch = _leadingNumberedStanza.firstMatch(first);
-    if (numberedMatch != null) {
-      final String stanzaNum = numberedMatch.group(1)!;
-      final String rest = numberedMatch.group(2)!.trim();
-      formattedLines[0] = rest;
-      formattedBlocks.add('Verse $stanzaNum:\n${formattedLines.join('\n')}');
-      autoVerseNumber = (int.tryParse(stanzaNum) ?? autoVerseNumber) + 1;
-      continue;
-    }
-
-    formattedBlocks.add(
-      'Verse $autoVerseNumber:\n${formattedLines.join('\n')}',
-    );
-    autoVerseNumber++;
-  }
-
-  final String formattedVersesText = formattedBlocks.join('\n\n').trim();
-  if (formattedVersesText.isEmpty) {
-    return HymnOcrResult.error(
-      status: HymnOcrStatus.emptyText,
-      rawText: rawText,
-      errorMessage: 'No readable lyrics were detected in that image.',
-    );
-  }
-
-  return HymnOcrResult.success(
-    rawText: rawText,
-    formattedVersesText: formattedVersesText,
-    suggestedTitle: suggestedTitle,
-  );
+  return cleanedLines;
 }
 
 List<List<String>> _splitIntoBlocks(List<String> lines) {
@@ -118,14 +381,97 @@ List<List<String>> _splitIntoBlocks(List<String> lines) {
         blocks.add(current);
         current = <String>[];
       }
-    } else {
-      current.add(line);
+      continue;
     }
+
+    // Also start a new section when an explicit marker begins a line mid-block
+    // (common when OCR places `(a)`, `Ch:`, `(b)` without extra blank lines).
+    if (current.isNotEmpty && _matchSectionMarker(line) != null) {
+      final bool prevWasStandaloneMarkerOnly =
+          current.length == 1 &&
+          _matchSectionMarker(current.first)?.inlineRemainder.isEmpty == true;
+      if (!prevWasStandaloneMarkerOnly) {
+        blocks.add(current);
+        current = <String>[];
+      }
+    }
+    current.add(line);
   }
   if (current.isNotEmpty) {
     blocks.add(current);
   }
-  return blocks;
+
+  // Merge a standalone label-only block (e.g. `Ch:` followed by a blank line)
+  // into the immediately following lyric block.
+  final List<List<String>> merged = <List<String>>[];
+  int index = 0;
+  while (index < blocks.length) {
+    final List<String> block = blocks[index];
+    if (block.length == 1 && index + 1 < blocks.length) {
+      final _MatchedSectionMarker? marker = _matchSectionMarker(block.first);
+      if (marker != null && marker.inlineRemainder.isEmpty) {
+        merged.add(<String>[block.first, ...blocks[index + 1]]);
+        index += 2;
+        continue;
+      }
+    }
+    merged.add(block);
+    index++;
+  }
+  return merged;
+}
+
+List<HymnVerse> _buildSectionsFromBlocks(List<List<String>> blocks) {
+  final List<HymnVerse> sections = <HymnVerse>[];
+  int autoVerseNumber = 1;
+
+  for (final List<String> block in blocks) {
+    if (block.isEmpty) {
+      continue;
+    }
+
+    final _MatchedSectionMarker? marker = _matchSectionMarker(block.first);
+    if (marker != null) {
+      final List<String> lyricLines = <String>[
+        if (marker.inlineRemainder.isNotEmpty) marker.inlineRemainder,
+        ...block.sublist(1),
+      ];
+      if (lyricLines.isEmpty) {
+        continue;
+      }
+
+      if (marker.isVerse) {
+        sections.add(
+          HymnVerse(
+            label: 'Verse $autoVerseNumber',
+            lines: lyricLines,
+            isChorus: false,
+          ),
+        );
+        autoVerseNumber++;
+      } else {
+        sections.add(
+          HymnVerse(
+            label: marker.normalizedLabel,
+            lines: lyricLines,
+            isChorus: marker.isChorus,
+          ),
+        );
+      }
+      continue;
+    }
+
+    sections.add(
+      HymnVerse(
+        label: 'Verse $autoVerseNumber',
+        lines: block,
+        isChorus: false,
+      ),
+    );
+    autoVerseNumber++;
+  }
+
+  return sections;
 }
 
 bool _looksLikeStandaloneTitle(List<String> block) {
@@ -136,8 +482,7 @@ bool _looksLikeStandaloneTitle(List<String> block) {
   if (line.length < 3 || line.length > 48) {
     return false;
   }
-  if (_sectionHeadingLine.hasMatch(line) ||
-      _leadingNumberedStanza.hasMatch(line)) {
+  if (_matchSectionMarker(line) != null) {
     return false;
   }
   if (line.endsWith(',') || line.endsWith(';')) {
@@ -155,11 +500,4 @@ String _cleanTitleCandidate(String line) {
     }
   }
   return line.trim();
-}
-
-String _capitalizeHeading(String heading) {
-  if (heading.isEmpty) {
-    return heading;
-  }
-  return '${heading[0].toUpperCase()}${heading.substring(1)}';
 }

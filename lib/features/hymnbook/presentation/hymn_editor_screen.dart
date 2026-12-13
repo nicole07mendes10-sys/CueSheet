@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../application/hymn_ocr_formatter.dart';
 import '../application/hymnbook_controller.dart';
 import '../data/hymn_ocr_service.dart';
 import '../domain/hymn.dart';
@@ -792,50 +793,7 @@ String formatHymnVerses(List<HymnVerse> verses) {
 }
 
 /// Parses multi-line editor [input] into immutable [HymnVerse] blocks.
-List<HymnVerse> parseHymnVerses(String input) {
-  final String normalized = input.replaceAll('\r\n', '\n').trim();
-  if (normalized.isEmpty) {
-    return const <HymnVerse>[];
-  }
-
-  final List<String> blocks = normalized.split(RegExp(r'\n\s*\n'));
-  final List<HymnVerse> parsed = <HymnVerse>[];
-  int verseCounter = 1;
-
-  for (final String rawBlock in blocks) {
-    final List<String> rawLines = rawBlock
-        .split('\n')
-        .map((String line) => line.trim())
-        .where((String line) => line.isNotEmpty)
-        .toList(growable: false);
-
-    if (rawLines.isEmpty) {
-      continue;
-    }
-
-    String label = 'Verse $verseCounter';
-    List<String> lyricLines = rawLines;
-
-    final String firstLine = rawLines.first;
-    if (firstLine.endsWith(':') && firstLine.length > 1) {
-      label = firstLine.substring(0, firstLine.length - 1).trim();
-      lyricLines = rawLines.sublist(1);
-    } else {
-      verseCounter++;
-    }
-
-    if (lyricLines.isEmpty) {
-      continue;
-    }
-
-    final bool isChorus = label.toLowerCase().contains('chorus');
-    parsed.add(
-      HymnVerse(label: label, lines: lyricLines, isChorus: isChorus),
-    );
-  }
-
-  return parsed;
-}
+List<HymnVerse> parseHymnVerses(String input) => parseHymnSections(input);
 
 enum _OcrMergeAction { append, replace }
 
