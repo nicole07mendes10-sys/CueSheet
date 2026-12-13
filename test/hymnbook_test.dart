@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cuesheet/features/hymnbook/application/chord_word_editor.dart';
 import 'package:cuesheet/features/hymnbook/application/hymn_ocr_formatter.dart';
 import 'package:cuesheet/features/hymnbook/application/hymnbook_controller.dart';
+import 'package:cuesheet/features/hymnbook/data/count_options_repository.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_audio_service.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_ocr_service.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_repository.dart';
@@ -81,11 +82,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HymnReaderScreen), findsOneWidget);
-      expect(find.text('Hymn #104'), findsOneWidget);
-      expect(find.text('Key of G'), findsOneWidget);
-      expect(find.text('3/4 Beats'), findsOneWidget);
+      expect(find.text('#104 · p. 42'), findsOneWidget);
+      expect(find.text('Beat 112'), findsOneWidget);
       expect(find.text('76 BPM'), findsOneWidget);
-      expect(find.text('3 counts'), findsOneWidget);
+      expect(find.text('3/4'), findsOneWidget);
+      expect(find.text('Chord G'), findsOneWidget);
 
       // Chords visible by default.
       expect(find.text('D/F#'), findsWidgets);
@@ -133,6 +134,10 @@ void main() {
         '105',
       );
       await tester.enterText(
+        find.byKey(const Key('editor_page_number_field')),
+        '222',
+      );
+      await tester.enterText(
         find.byKey(const Key('editor_title_field')),
         'Come, Thou Fount',
       );
@@ -140,15 +145,21 @@ void main() {
         find.byKey(const Key('editor_author_field')),
         'Robert Robinson · NETTLETON',
       );
-      await tester.enterText(find.byKey(const Key('editor_tempo_field')), '84');
       await tester.enterText(
         find.byKey(const Key('editor_beats_field')),
-        '3/4',
+        '045',
       );
-      await tester.enterText(
-        find.byKey(const Key('editor_counts_field')),
-        '3-beat count-in',
+      await tester.enterText(find.byKey(const Key('editor_tempo_field')), '84');
+      final Finder countDropdown = find.byKey(
+        const Key('editor_counts_dropdown'),
       );
+      await tester.ensureVisible(countDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(countDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3/4').last);
+      await tester.pumpAndSettle();
+
       await tester.enterText(find.byKey(const Key('editor_key_field')), 'D');
       await tester.enterText(
         find.byKey(const Key('editor_verses_field')),
@@ -162,7 +173,16 @@ void main() {
 
       expect(find.byType(HymnEditorScreen), findsNothing);
       expect(find.text('Come, Thou Fount'), findsOneWidget);
-      expect(find.text('Key of D'), findsWidgets);
+      expect(find.textContaining('#105 · p. 222'), findsOneWidget);
+      expect(find.text('Chord D'), findsWidgets);
+
+      // Search matches pageNumber cleanly too.
+      await tester.enterText(
+        find.byKey(const Key('hymnbook_search_field')),
+        '222',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Come, Thou Fount'), findsOneWidget);
     },
   );
 
@@ -183,15 +203,21 @@ void main() {
 
       expect(find.byType(HymnEditorScreen), findsOneWidget);
 
-      await tester.enterText(find.byKey(const Key('editor_tempo_field')), '88');
       await tester.enterText(
         find.byKey(const Key('editor_beats_field')),
-        '6/8',
+        '088',
       );
-      await tester.enterText(
-        find.byKey(const Key('editor_counts_field')),
-        '6-count intro',
+      await tester.enterText(find.byKey(const Key('editor_tempo_field')), '88');
+      final Finder countDropdown = find.byKey(
+        const Key('editor_counts_dropdown'),
       );
+      await tester.ensureVisible(countDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(countDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('6/8').last);
+      await tester.pumpAndSettle();
+
       await tester.enterText(find.byKey(const Key('editor_key_field')), 'A');
       await tester.enterText(
         find.byKey(const Key('editor_verses_field')),
@@ -204,10 +230,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(HymnReaderScreen), findsOneWidget);
-      expect(find.text('Key of A'), findsOneWidget);
-      expect(find.text('6/8 Beats'), findsOneWidget);
+      expect(find.text('Beat 088'), findsOneWidget);
       expect(find.text('88 BPM'), findsOneWidget);
-      expect(find.text('6-count intro'), findsOneWidget);
+      expect(find.text('6/8'), findsOneWidget);
+      expect(find.text('Chord A'), findsOneWidget);
       expect(find.text('E/G#'), findsWidgets);
       expect(find.text('Dmaj9'), findsWidgets);
     },
@@ -1275,6 +1301,342 @@ Prone to wander, Lord I feel it.
         '[G]Be Thou my [F#m]Vision, O [Em7]Lord of my [Cmaj9]heart;',
       );
       expect(find.text('F#m'), findsWidgets);
+    },
+  );
+
+  test(
+    'Transpose engine shifts major/minor keys, slash chords, mid-word chords, and complex qualities cleanly',
+    () {
+      // 1. Key F progression up +2 -> G (sharp spelling: D/F#, not D/Gb).
+      const String fLyrics =
+          'Verse 1:\n[F]Praise the [Bb]Lord, [C7]O my [Dm]soul; [Gm]sing [C/E]now.';
+      expect(transposeKeyName('F', 2), 'G');
+      expect(
+        transposeInlineLyrics(fLyrics, 2, sourceKey: 'F'),
+        'Verse 1:\n[G]Praise the [C]Lord, [D7]O my [Em]soul; [Am]sing [D/F#]now.',
+      );
+
+      // 2. Key G progression down -2 -> F, and down -4 -> Eb (flat spellings).
+      const String gLyrics =
+          'Verse 1:\n[G]Be Thou my [D/F#]Vision, O [Em]Lord, my [C]rock.';
+      expect(transposeKeyName('G', -2), 'F');
+      expect(
+        transposeInlineLyrics(gLyrics, -2, sourceKey: 'G'),
+        'Verse 1:\n[F]Be Thou my [C/E]Vision, O [Dm]Lord, my [Bb]rock.',
+      );
+      expect(transposeKeyName('G', -4), 'Eb');
+      expect(
+        transposeInlineLyrics(gLyrics, -4, sourceKey: 'G'),
+        'Verse 1:\n[Eb]Be Thou my [Bb/D]Vision, O [Cm]Lord, my [Ab]rock.',
+      );
+
+      // 3. Mid-word syllable chords and extended/altered qualities.
+      expect(
+        transposeInlineLyrics(
+          'Al[D]mighty! [F#m7]Rock [Bbsus4]and [Caug]light [Cmaj9]shine',
+          2,
+          sourceKey: 'D',
+        ),
+        'Al[E]mighty! [G#m7]Rock [Csus4]and [Daug]light [Dmaj9]shine',
+      );
+
+      // 4. Minor and formatted key labels.
+      expect(transposeKeyName('Dm', 2), 'Em');
+      expect(transposeKeyName('Em', 2), 'F#m');
+      expect(transposeKeyName('F#m', -1), 'Fm');
+      expect(transposeKeyName('F Major', 2), 'G Major');
+      expect(transposeKeyName('D Minor', -2), 'C Minor');
+      expect(transposeKeyName('Bb', 2), 'C');
+    },
+  );
+
+  testWidgets(
+    'HymnReaderScreen live-transposes chords up, down, and resets non-destructively',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnReaderScreen(
+            hymnId: 'hymn-104',
+            controller: controller,
+            isAdminMode: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('transpose_key_pill')),
+          matching: find.text('Key: G'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('transpose_reset_button')), findsNothing);
+      expect(find.text('D/F#'), findsWidgets);
+
+      // Transpose up +2 -> Key: A (+2).
+      await tester.tap(find.byKey(const Key('transpose_up_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('transpose_up_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('transpose_key_pill')),
+          matching: find.text('Key: A (+2)'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Chord A'), findsOneWidget);
+      expect(find.text('E/G#'), findsWidgets);
+      expect(find.byKey(const Key('transpose_reset_button')), findsOneWidget);
+
+      // Reset snaps back to original Key: G.
+      await tester.tap(find.byKey(const Key('transpose_reset_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('transpose_key_pill')),
+          matching: find.text('Key: G'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('D/F#'), findsWidgets);
+      expect(find.byKey(const Key('transpose_reset_button')), findsNothing);
+
+      // Transpose down -2 -> Key: F (-2).
+      await tester.tap(find.byKey(const Key('transpose_down_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('transpose_down_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('transpose_key_pill')),
+          matching: find.text('Key: F (-2)'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Chord F'), findsOneWidget);
+      expect(find.text('C/E'), findsWidgets);
+      expect(find.text('Bbmaj9'), findsWidgets);
+
+      // Reader transposition does not mutate stored hymn.
+      expect(controller.findById('hymn-104')!.musicalKey, 'G');
+    },
+  );
+
+  testWidgets(
+    'ChordEditorScreen permanent transpose updates Quick Picks, lyrics, and Musical Key in HymnEditorScreen',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnEditorScreen(
+            controller: controller,
+            existingHymn: controller.findById('hymn-104'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Finder editChordsBtn = find.byKey(const Key('edit_chords_button'));
+      await tester.ensureVisible(editChordsBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(editChordsBtn);
+      await tester.pumpAndSettle();
+
+      // Transpose permanently down -2 (G -> F).
+      await tester.tap(find.byKey(const Key('editor_transpose_down_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('editor_transpose_down_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('editor_transpose_key_pill')),
+          matching: find.text('Key: F (-2)'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('C/E'), findsWidgets);
+
+      // Confirm Quick Picks updated to Key of F.
+      await tester.tap(find.byKey(const Key('chord_word_0_0_0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('quick_pick_Bb')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('apply_chord_button')));
+      await tester.pumpAndSettle();
+
+      // Apply Chords back to HymnEditorScreen.
+      await tester.tap(find.byKey(const Key('chord_editor_done_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HymnEditorScreen), findsOneWidget);
+      final TextFormField keyField = tester.widget<TextFormField>(
+        find.byKey(const Key('editor_key_field')),
+      );
+      expect(keyField.controller!.text, 'F');
+
+      await tester.tap(find.byKey(const Key('appbar_save_hymn_button')));
+      await tester.pumpAndSettle();
+
+      final Hymn saved = controller.findById('hymn-104')!;
+      expect(saved.musicalKey, 'F');
+      expect(
+        saved.verses.first.lines.first,
+        '[F]Be Thou my [C/E]Vision, O [Dm7]Lord of my [Bbmaj9]heart;',
+      );
+    },
+  );
+
+  test(
+    'Hymn displayReference formats #number, pageNumber, and both cleanly',
+    () {
+      final Hymn both = sampleHymns.first;
+      expect(both.displayReference, '#101 · p. 14');
+
+      final Hymn onlyNumber = both.copyWith(pageNumber: '');
+      expect(onlyNumber.displayReference, '#101');
+
+      final Hymn onlyPage = both.copyWith(number: 0, clearCode: true, pageNumber: '222');
+      expect(onlyPage.displayReference, 'p. 222');
+      expect(onlyPage.matchesQuery('222'), isTrue);
+      expect(onlyPage.matchesQuery('p. 222'), isTrue);
+    },
+  );
+
+  test(
+    'LocalJsonCountOptionsRepository persists custom counts across reloads and recovers on corruption',
+    () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'cuesheet_counts_repo_',
+      );
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final LocalJsonCountOptionsRepository repo1 =
+          LocalJsonCountOptionsRepository(directoryProvider: () async => tempDir);
+      expect(await repo1.loadCustomCounts(), isEmpty);
+
+      await repo1.saveCustomCounts(const <String>['6 Count', '12/8']);
+
+      final LocalJsonCountOptionsRepository repo2 =
+          LocalJsonCountOptionsRepository(directoryProvider: () async => tempDir);
+      expect(await repo2.loadCustomCounts(), const <String>['6 Count', '12/8']);
+    },
+  );
+
+  testWidgets(
+    'Addable Count dropdown persists custom counts, handles legacy counts, and allows optional Page No. only',
+    (WidgetTester tester) async {
+      final InMemoryCountOptionsRepository countRepo =
+          InMemoryCountOptionsRepository();
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      // 1. Create a hymn with ONLY Page No. (no Hymn No., no Beats) + custom Count '12/8'.
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: HymnEditorScreen(
+            key: const ValueKey<String>('editor-create-page-only'),
+            controller: controller,
+            countOptionsRepository: countRepo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('editor_page_number_field')),
+        '222',
+      );
+      await tester.enterText(
+        find.byKey(const Key('editor_title_field')),
+        'Page Only Choir Song',
+      );
+
+      final Finder countDropdown = find.byKey(
+        const Key('editor_counts_dropdown'),
+      );
+      await tester.ensureVisible(countDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(countDropdown);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('+ Add Custom Count...'),
+        120,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('+ Add Custom Count...').last);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('custom_count_dialog')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('custom_count_input')),
+        '12/8',
+      );
+      await tester.tap(find.byKey(const Key('confirm_custom_count_button')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('editor_verses_field')),
+        'Verse 1:\n[G]Lift up your voices.',
+      );
+      await tester.tap(find.byKey(const Key('appbar_save_hymn_button')));
+      await tester.pumpAndSettle();
+
+      final Hymn savedPageOnly = controller.hymns.firstWhere(
+        (Hymn h) => h.title == 'Page Only Choir Song',
+      );
+      expect(savedPageOnly.displayReference, 'p. 222');
+      expect(savedPageOnly.beats, isEmpty);
+      expect(savedPageOnly.counts, '12/8');
+      expect(await countRepo.loadCustomCounts(), const <String>['12/8']);
+
+      // 2. Verify '12/8' reloads into a fresh HymnEditorScreen, and a legacy
+      // count value ('4-beat count-in') opens safely without assertion error.
+      final Hymn legacyHymn = sampleHymns.first.copyWith(
+        id: 'hymn-legacy',
+        counts: '4-beat count-in',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: HymnEditorScreen(
+            key: const ValueKey<String>('editor-edit-legacy'),
+            controller: controller,
+            existingHymn: legacyHymn,
+            countOptionsRepository: countRepo,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('4-beat count-in'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('editor_counts_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('editor_counts_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('12/8'),
+        120,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('12/8').last, findsOneWidget);
     },
   );
 }

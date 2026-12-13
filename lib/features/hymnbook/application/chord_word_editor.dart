@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../domain/hymn.dart';
+
 /// Standard chromatic root spellings shown in the chord editor dropdowns.
 const List<String> chordRootNotes = <String>[
   'C',
@@ -240,6 +242,362 @@ String? _normalizeNoteToken(String raw) {
   };
 }
 
+const List<String> _sharpScale = <String>[
+  'C',
+  'C#',
+  'D',
+  'D#',
+  'E',
+  'F',
+  'F#',
+  'G',
+  'G#',
+  'A',
+  'A#',
+  'B',
+];
+
+const List<String> _flatScale = <String>[
+  'C',
+  'Db',
+  'D',
+  'Eb',
+  'E',
+  'F',
+  'Gb',
+  'G',
+  'Ab',
+  'A',
+  'Bb',
+  'B',
+];
+
+const Map<String, int> _notePitchClasses = <String, int>{
+  'C': 0,
+  'B#': 0,
+  'C#': 1,
+  'Db': 1,
+  'D': 2,
+  'D#': 3,
+  'Eb': 3,
+  'E': 4,
+  'Fb': 4,
+  'F': 5,
+  'E#': 5,
+  'F#': 6,
+  'Gb': 6,
+  'G': 7,
+  'G#': 8,
+  'Ab': 8,
+  'A': 9,
+  'A#': 10,
+  'Bb': 10,
+  'B': 11,
+  'Cb': 11,
+};
+
+const Set<String> _sharpMajorKeys = <String>{
+  'G',
+  'D',
+  'A',
+  'E',
+  'B',
+  'F#',
+  'C#',
+  'D#',
+  'G#',
+  'A#',
+};
+
+const Set<String> _sharpMinorKeys = <String>{
+  'A',
+  'E',
+  'B',
+  'F#',
+  'C#',
+  'G#',
+  'D#',
+  'A#',
+};
+
+/// Steps a semitone offset cleanly by [delta], wrapping within `-6..+6` so
+/// repeated `+` or `-` taps cycle through all 12 chromatic keys without getting stuck.
+int stepTransposeOffset(int current, int delta) {
+  final int candidate = current + delta;
+  if (candidate == -6 || candidate == 6) {
+    return candidate;
+  }
+  int normalized = ((candidate % 12) + 12) % 12;
+  if (normalized > 6) {
+    normalized -= 12;
+  }
+  return normalized;
+}
+
+/// Returns whether chords in [musicalKey] should prefer flat spellings
+/// (e.g. `F`, `Bb`, `Eb`, `Ab`, `Db`, `Gb`, `Dm`, `Gm`, `Cm`, `Fm`, `Bbm`,
+/// and `C` for natural/choir flat spellings) vs sharp spellings (`G`, `D`, `A`,
+/// `E`, `B`, `F#`, `C#`, `Em`, `Bm`, `F#m`, `C#m`, `G#m`).
+bool prefersFlatsForKey(String musicalKey) {
+  final _ParsedKeyName? parsed = _parseKeyName(musicalKey);
+  if (parsed == null) {
+    return false;
+  }
+  if (parsed.isMinor) {
+    return !_sharpMinorKeys.contains(parsed.root);
+  }
+  return !_sharpMajorKeys.contains(parsed.root);
+}
+
+/// Shifts [musicalKey] chromatically by [semitones], preserving labels such as
+/// `Dm`, `F#m`, `F Major`, `D Minor`, or `Key of G` and choosing natural
+/// choir sharp/flat key spellings.
+String transposeKeyName(String musicalKey, int semitones) {
+  final String trimmed = musicalKey.trim();
+  if (trimmed.isEmpty || semitones % 12 == 0) {
+    return trimmed;
+  }
+
+  final _ParsedKeyName? parsed = _parseKeyName(trimmed);
+  if (parsed == null) {
+    return trimmed;
+  }
+
+  final int? rootPitch = _notePitchClasses[parsed.root];
+  if (rootPitch == null) {
+    return trimmed;
+  }
+
+  final int targetPitch = ((rootPitch + semitones) % 12 + 12) % 12;
+  final String nextRoot = _canonicalTargetKeyRoot(
+    targetPitch,
+    isMinor: parsed.isMinor,
+    semitones: semitones,
+  );
+  return '${parsed.prefix}$nextRoot${parsed.suffix}';
+}
+
+/// Transposes a single [chord] symbol chromatically by [semitones], shifting
+/// both its root note and any optional slash bass note while preserving all
+/// qualities and extensions.
+String transposeChordSymbol(
+  String chord,
+  int semitones, {
+  bool preferFlats = false,
+}) {
+  final String trimmed = chord.trim();
+  if (trimmed.isEmpty || semitones % 12 == 0) {
+    return trimmed;
+  }
+
+  final ParsedChord? parsed = parseChordSymbol(trimmed);
+  if (parsed == null) {
+    return chord;
+  }
+
+  final String nextRoot = _transposeNoteName(
+    parsed.root,
+    semitones,
+    preferFlats: preferFlats,
+  );
+  final String? nextBass = parsed.bassNote == null
+      ? null
+      : _transposeNoteName(
+          parsed.bassNote!,
+          semitones,
+          preferFlats: preferFlats,
+        );
+
+  return buildChordSymbol(
+    root: nextRoot,
+    qualitySuffix: parsed.qualitySuffix,
+    bassNote: nextBass,
+  );
+}
+
+/// Transposes every `[Chord]` token in [rawLyrics] by [semitones], using the
+/// target key's sharp/flat spelling derived from [sourceKey] (or direction when
+/// omitted), leaving lyrics, punctuation, and section headers untouched.
+String transposeInlineLyrics(
+  String rawLyrics,
+  int semitones, {
+  String? sourceKey,
+}) {
+  if (rawLyrics.isEmpty || semitones % 12 == 0) {
+    return rawLyrics;
+  }
+  final bool preferFlats = _resolvePreferFlats(
+    semitones: semitones,
+    sourceKey: sourceKey,
+  );
+  return _transposeStringWithPreference(rawLyrics, semitones, preferFlats);
+}
+
+/// Transposes all inline `[Chord]` markers across [verses] by [semitones] for
+/// live non-destructive key shifting in `HymnReaderScreen`.
+List<HymnVerse> transposeHymnVerses(
+  List<HymnVerse> verses,
+  int semitones, {
+  String? sourceKey,
+}) {
+  if (verses.isEmpty || semitones % 12 == 0) {
+    return verses;
+  }
+  final bool preferFlats = _resolvePreferFlats(
+    semitones: semitones,
+    sourceKey: sourceKey,
+  );
+  return verses
+      .map(
+        (HymnVerse verse) => HymnVerse(
+          label: verse.label,
+          isChorus: verse.isChorus,
+          lines: verse.lines
+              .map(
+                (String line) => _transposeStringWithPreference(
+                  line,
+                  semitones,
+                  preferFlats,
+                ),
+              )
+              .toList(growable: false),
+        ),
+      )
+      .toList(growable: false);
+}
+
+bool _resolvePreferFlats({required int semitones, String? sourceKey}) {
+  if (sourceKey != null && sourceKey.trim().isNotEmpty) {
+    final String targetKey = transposeKeyName(sourceKey, semitones);
+    return prefersFlatsForKey(targetKey);
+  }
+  return semitones < 0;
+}
+
+String _transposeStringWithPreference(
+  String input,
+  int semitones,
+  bool preferFlats,
+) {
+  return input.replaceAllMapped(_inlineChordRegex, (Match match) {
+    final String rawInner = match.group(1) ?? '';
+    final String shifted = transposeChordSymbol(
+      rawInner,
+      semitones,
+      preferFlats: preferFlats,
+    );
+    return '[$shifted]';
+  });
+}
+
+String _transposeNoteName(
+  String note,
+  int semitones, {
+  required bool preferFlats,
+}) {
+  final int? pitch = _notePitchClasses[note];
+  if (pitch == null) {
+    return note;
+  }
+  final int nextPitch = ((pitch + semitones) % 12 + 12) % 12;
+  return preferFlats ? _flatScale[nextPitch] : _sharpScale[nextPitch];
+}
+
+String _canonicalTargetKeyRoot(
+  int pitchClass, {
+  required bool isMinor,
+  required int semitones,
+}) {
+  if (isMinor) {
+    return switch (pitchClass) {
+      0 => 'C',
+      1 => 'C#',
+      2 => 'D',
+      3 => 'Eb',
+      4 => 'E',
+      5 => 'F',
+      6 => 'F#',
+      7 => 'G',
+      8 => 'G#',
+      9 => 'A',
+      10 => 'Bb',
+      11 => 'B',
+      _ => 'A',
+    };
+  }
+  return switch (pitchClass) {
+    0 => 'C',
+    1 => 'Db',
+    2 => 'D',
+    3 => 'Eb',
+    4 => 'E',
+    5 => 'F',
+    6 => semitones < 0 ? 'Gb' : 'F#',
+    7 => 'G',
+    8 => 'Ab',
+    9 => 'A',
+    10 => 'Bb',
+    11 => 'B',
+    _ => 'C',
+  };
+}
+
+@immutable
+final class _ParsedKeyName {
+  const _ParsedKeyName({
+    required this.prefix,
+    required this.root,
+    required this.suffix,
+    required this.isMinor,
+  });
+
+  final String prefix;
+  final String root;
+  final String suffix;
+  final bool isMinor;
+}
+
+_ParsedKeyName? _parseKeyName(String musicalKey) {
+  final String trimmed = musicalKey.trim();
+  if (trimmed.isEmpty) {
+    return null;
+  }
+
+  String prefix = '';
+  String remainder = trimmed;
+  final RegExpMatch? prefixMatch = RegExp(
+    r'^(key\s+of\s+)(.+)$',
+    caseSensitive: false,
+  ).firstMatch(trimmed);
+  if (prefixMatch != null) {
+    prefix = prefixMatch.group(1)!;
+    remainder = prefixMatch.group(2)!.trim();
+  }
+
+  final RegExpMatch? noteMatch = RegExp(
+    r'^([A-Ga-g])([#b]?)(.*)$',
+  ).firstMatch(remainder);
+  if (noteMatch == null) {
+    return null;
+  }
+
+  final String rawRoot =
+      '${noteMatch.group(1)!.toUpperCase()}${noteMatch.group(2)!}';
+  final String suffix = noteMatch.group(3)!;
+  final bool isMinor = RegExp(
+    r'^\s*(?:m(?!aj)|min|minor)\b',
+    caseSensitive: false,
+  ).hasMatch(suffix);
+  final String normalizedRoot = _normalizeNoteToken(rawRoot) ?? rawRoot;
+
+  return _ParsedKeyName(
+    prefix: prefix,
+    root: normalizedRoot,
+    suffix: suffix,
+    isMinor: isMinor,
+  );
+}
+
 /// A single tappable lyric chunk (full word or syllable segment) with an optional
 /// leading `[Chord]`.
 @immutable
@@ -415,6 +773,44 @@ final class ChordDocument {
     }
 
     return ChordDocument(List<ChordSection>.unmodifiable(nextSections));
+  }
+
+  /// Returns a copy of this document with every assigned chord transposed
+  /// chromatically by [semitones] using [preferFlats].
+  ChordDocument transposed(int semitones, {required bool preferFlats}) {
+    if (semitones % 12 == 0) {
+      return this;
+    }
+    return ChordDocument(
+      List<ChordSection>.unmodifiable(
+        sections.map(
+          (ChordSection section) => ChordSection(
+            label: section.label,
+            rawHeader: section.rawHeader,
+            isChorus: section.isChorus,
+            lines: List<ChordLine>.unmodifiable(
+              section.lines.map(
+                (ChordLine line) => ChordLine(
+                  List<ChordWordToken>.unmodifiable(
+                    line.tokens.map(
+                      (ChordWordToken token) => token.hasChord
+                          ? token.copyWithChord(
+                              transposeChordSymbol(
+                                token.chord!,
+                                semitones,
+                                preferFlats: preferFlats,
+                              ),
+                            )
+                          : token,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// Serializes all sections back into blank-line separated editor text.

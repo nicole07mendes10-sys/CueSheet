@@ -351,10 +351,11 @@ class _SetlistEntryRow extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (hymn != null) ...<Widget>[
+                        if (hymn != null &&
+                            hymn!.displayReference.isNotEmpty) ...<Widget>[
                           const SizedBox(width: 6),
                           Text(
-                            '#${hymn!.displayNumber}',
+                            hymn!.displayReference,
                             style: textTheme.labelMedium,
                           ),
                         ],
@@ -373,7 +374,7 @@ class _SetlistEntryRow extends StatelessWidget {
                     if (hymn != null) ...<Widget>[
                       const SizedBox(height: 2),
                       Text(
-                        'Key of ${hymn!.musicalKey} · ${hymn!.beats} · ${hymn!.tempoBpm} BPM · ${hymn!.counts}',
+                        '${hymn!.hasBeats ? 'Beat ${hymn!.beats} · ' : ''}${hymn!.tempoBpm} BPM · ${hymn!.counts} · Chord ${hymn!.musicalKey}',
                         style: textTheme.bodySmall,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

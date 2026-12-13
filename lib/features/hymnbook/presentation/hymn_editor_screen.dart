@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../application/hymn_ocr_formatter.dart';
 import '../application/hymnbook_controller.dart';
+import '../data/count_options_repository.dart';
 import '../data/hymn_ocr_service.dart';
 import '../domain/hymn.dart';
 import '../domain/hymn_ocr_result.dart';
@@ -18,6 +20,7 @@ class HymnEditorScreen extends StatefulWidget {
     required this.controller,
     this.existingHymn,
     this.ocrService,
+    this.countOptionsRepository,
   });
 
   /// Live hymnbook state controller.
@@ -29,33 +32,42 @@ class HymnEditorScreen extends StatefulWidget {
   /// Optional OCR service override (defaults to [MlKitHymnOcrService]).
   final HymnOcrService? ocrService;
 
+  /// Optional persistence repository for custom Count dropdown items.
+  final CountOptionsRepository? countOptionsRepository;
+
   @override
   State<HymnEditorScreen> createState() => _HymnEditorScreenState();
 }
 
 class _HymnEditorScreenState extends State<HymnEditorScreen> {
+  static const String _addCustomCountValue = '__cuesheet_add_custom_count__';
+
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final GlobalKey<FormFieldState<String>> _countFormFieldKey =
+      GlobalKey<FormFieldState<String>>();
   final ScrollController _scrollController = ScrollController();
 
   final GlobalKey _numberFieldKey = GlobalKey();
   final GlobalKey _titleFieldKey = GlobalKey();
   final GlobalKey _tempoFieldKey = GlobalKey();
-  final GlobalKey _beatsFieldKey = GlobalKey();
-  final GlobalKey _countsFieldKey = GlobalKey();
   final GlobalKey _keyFieldKey = GlobalKey();
   final GlobalKey _versesFieldKey = GlobalKey();
 
   late final TextEditingController _numberController;
+  late final TextEditingController _pageNumberController;
   late final TextEditingController _titleController;
   late final TextEditingController _authorController;
   late final TextEditingController _keyController;
   late final TextEditingController _tempoController;
   late final TextEditingController _beatsController;
-  late final TextEditingController _countsController;
   late final TextEditingController _versesController;
   late HymnCategory _selectedCategory;
+  late String _selectedCount;
+  List<String> _customCounts = <String>[];
   late final HymnOcrService _ocrService =
       widget.ocrService ?? MlKitHymnOcrService();
+  late final CountOptionsRepository _countOptionsRepository =
+      widget.countOptionsRepository ?? LocalJsonCountOptionsRepository();
 
   bool _isScanning = false;
   bool _isSaving = false;
@@ -67,7 +79,10 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     super.initState();
     final Hymn? hymn = widget.existingHymn;
     _numberController = TextEditingController(
-      text: hymn == null ? '' : hymn.displayNumber,
+      text: (hymn == null || !hymn.hasHymnNumber) ? '' : hymn.displayNumber,
+    );
+    _pageNumberController = TextEditingController(
+      text: hymn?.pageNumber ?? '',
     );
     _titleController = TextEditingController(text: hymn?.title ?? '');
     _authorController = TextEditingController(text: hymn?.authorOrTune ?? '');
@@ -75,28 +90,107 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     _tempoController = TextEditingController(
       text: hymn == null ? '76' : '${hymn.tempoBpm}',
     );
-    _beatsController = TextEditingController(text: hymn?.beats ?? '4/4');
-    _countsController = TextEditingController(
-      text: hymn?.counts ?? '4-beat count-in',
-    );
+    _beatsController = TextEditingController(text: hymn?.beats ?? '');
+    final String existingCount = hymn?.counts.trim() ?? '';
+    _selectedCount = existingCount.isEmpty ? '4 Count' : existingCount;
     _versesController = TextEditingController(
       text: hymn == null ? '' : formatHymnVerses(hymn.verses),
     );
     _selectedCategory = hymn?.category ?? HymnCategory.general;
+    unawaited(_loadCustomCounts());
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
     _numberController.dispose();
+    _pageNumberController.dispose();
     _titleController.dispose();
     _authorController.dispose();
     _keyController.dispose();
     _tempoController.dispose();
     _beatsController.dispose();
-    _countsController.dispose();
     _versesController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadCustomCounts() async {
+    final List<String> loaded = await _countOptionsRepository.loadCustomCounts();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _customCounts = loaded;
+    });
+  }
+
+  List<String> get _countDropdownOptions {
+    final List<String> options = <String>[...defaultCountOptions];
+    for (final String custom in _customCounts) {
+      if (!options.contains(custom)) {
+        options.add(custom);
+      }
+    }
+    if (_selectedCount.isNotEmpty && !options.contains(_selectedCount)) {
+      options.add(_selectedCount);
+    }
+    return options;
+  }
+
+  Future<void> _handleCountChanged(String? next) async {
+    if (next == null) {
+      return;
+    }
+    if (next != _addCustomCountValue) {
+      setState(() {
+        _selectedCount = next;
+      });
+      return;
+    }
+
+    final String? entered = await showDialog<String>(
+      context: context,
+      builder: (BuildContext dialogContext) => const _AddCustomCountDialog(),
+    );
+
+    if (!mounted) {
+      return;
+    }
+
+    final String trimmed = entered?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      _countFormFieldKey.currentState?.didChange(_selectedCount);
+      return;
+    }
+
+    String chosen = trimmed;
+    final List<String> existingOptions = _countDropdownOptions;
+    for (final String option in existingOptions) {
+      if (option.toLowerCase() == trimmed.toLowerCase()) {
+        chosen = option;
+        break;
+      }
+    }
+
+    final List<String> nextCustom = List<String>.of(_customCounts);
+    if (!defaultCountOptions.any(
+          (String item) => item.toLowerCase() == chosen.toLowerCase(),
+        ) &&
+        !nextCustom.any(
+          (String item) => item.toLowerCase() == chosen.toLowerCase(),
+        )) {
+      nextCustom.add(chosen);
+      await _countOptionsRepository.saveCustomCounts(nextCustom);
+    }
+
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _customCounts = nextCustom;
+      _selectedCount = chosen;
+    });
+    _countFormFieldKey.currentState?.didChange(chosen);
   }
 
   void _dismissKeyboard() {
@@ -111,19 +205,23 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
       return;
     }
 
-    final String? updatedLyrics = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(
-        builder: (BuildContext context) => ChordEditorScreen(
-          initialLyricsText: _versesController.text,
-          musicalKey: _keyController.text,
-          hymnTitle: _titleController.text,
-        ),
-      ),
-    );
+    final ChordEditorResult? result = await Navigator.of(context)
+        .push<ChordEditorResult>(
+          MaterialPageRoute<ChordEditorResult>(
+            builder: (BuildContext context) => ChordEditorScreen(
+              initialLyricsText: _versesController.text,
+              musicalKey: _keyController.text,
+              hymnTitle: _titleController.text,
+            ),
+          ),
+        );
 
-    if (updatedLyrics != null && mounted) {
+    if (result != null && mounted) {
       setState(() {
-        _versesController.text = updatedLyrics;
+        _versesController.text = result.lyricsText;
+        if (result.musicalKey.trim().isNotEmpty) {
+          _keyController.text = result.musicalKey.trim();
+        }
       });
     }
   }
@@ -309,12 +407,13 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
           'hymn-${resolved.number}-${DateTime.now().microsecondsSinceEpoch}',
       number: resolved.number,
       code: resolved.code,
+      pageNumber: _pageNumberController.text.trim(),
       title: _titleController.text.trim(),
       authorOrTune: _authorController.text.trim(),
       musicalKey: _keyController.text.trim(),
       tempoBpm: tempoBpm,
       beats: _beatsController.text.trim(),
-      counts: _countsController.text.trim(),
+      counts: _selectedCount,
       category: _selectedCategory,
       verses: parsedVerses,
       audioTracks: existing?.audioTracks ?? const <HymnAudioTrack>[],
@@ -383,22 +482,10 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
         'Please enter a valid Tempo (20–260 BPM)',
       );
     }
-    if (_validateRequired(_beatsController.text, 'Beats') != null) {
-      return _InvalidFieldTarget(
-        _beatsFieldKey,
-        'Please enter Beats (e.g. 4/4) before saving',
-      );
-    }
-    if (_validateRequired(_countsController.text, 'Counts') != null) {
-      return _InvalidFieldTarget(
-        _countsFieldKey,
-        'Please enter Counts before saving',
-      );
-    }
-    if (_validateRequired(_keyController.text, 'Musical key') != null) {
+    if (_validateRequired(_keyController.text, 'Chord') != null) {
       return _InvalidFieldTarget(
         _keyFieldKey,
-        'Please enter a Musical Key before saving',
+        'Please enter a Chord before saving',
       );
     }
     if (_validateVerses(_versesController.text) != null) {
@@ -413,9 +500,12 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
   _ResolvedHymnNumber _resolveNumberAndCode(String rawInput) {
     final String trimmed = rawInput.trim();
     if (trimmed.isEmpty) {
+      if (_pageNumberController.text.trim().isNotEmpty) {
+        return const _ResolvedHymnNumber(0, null);
+      }
       final Hymn? existing = widget.existingHymn;
-      if (existing != null) {
-        return _ResolvedHymnNumber(existing.number, null);
+      if (existing != null && existing.hasHymnNumber) {
+        return _ResolvedHymnNumber(existing.number, existing.code);
       }
       return _ResolvedHymnNumber(_nextAvailableNumber(), null);
     }
@@ -490,11 +580,15 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     final ColorScheme colorScheme = theme.colorScheme;
     final TextTheme textTheme = theme.textTheme;
 
+    final List<String> countOptions = _countDropdownOptions;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
           _isEditing
-              ? 'Edit Hymn #${widget.existingHymn!.displayNumber}'
+              ? (widget.existingHymn!.displayReference.isNotEmpty
+                    ? 'Edit Hymn ${widget.existingHymn!.displayReference}'
+                    : 'Edit Hymn')
               : 'New Hymn',
           style: textTheme.titleLarge,
         ),
@@ -534,7 +628,6 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
                               Expanded(
-                                flex: 2,
                                 child: Container(
                                   key: _numberFieldKey,
                                   child: TextFormField(
@@ -545,8 +638,8 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                                         TextCapitalization.characters,
                                     textInputAction: TextInputAction.next,
                                     decoration: const InputDecoration(
-                                      labelText: 'Number (Opt.)',
-                                      hintText: '42, 105A',
+                                      labelText: 'Hymn No. (Opt.)',
+                                      hintText: '101, 105A',
                                     ),
                                     validator: _validateNumber,
                                   ),
@@ -554,32 +647,44 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                flex: 3,
-                                child: DropdownButtonFormField<HymnCategory>(
-                                  key: const Key('editor_category_field'),
-                                  initialValue: _selectedCategory,
+                                child: TextFormField(
+                                  key: const Key('editor_page_number_field'),
+                                  controller: _pageNumberController,
+                                  keyboardType: TextInputType.text,
+                                  textCapitalization:
+                                      TextCapitalization.characters,
+                                  textInputAction: TextInputAction.next,
                                   decoration: const InputDecoration(
-                                    labelText: 'Category',
+                                    labelText: 'Page No. (Opt.)',
+                                    hintText: '222, 14A',
                                   ),
-                                  items: HymnCategory.values
-                                      .map(
-                                        (HymnCategory category) =>
-                                            DropdownMenuItem<HymnCategory>(
-                                              value: category,
-                                              child: Text(category.label),
-                                            ),
-                                      )
-                                      .toList(growable: false),
-                                  onChanged: (HymnCategory? next) {
-                                    if (next != null) {
-                                      setState(() {
-                                        _selectedCategory = next;
-                                      });
-                                    }
-                                  },
                                 ),
                               ),
                             ],
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<HymnCategory>(
+                            key: const Key('editor_category_field'),
+                            initialValue: _selectedCategory,
+                            decoration: const InputDecoration(
+                              labelText: 'Category',
+                            ),
+                            items: HymnCategory.values
+                                .map(
+                                  (HymnCategory category) =>
+                                      DropdownMenuItem<HymnCategory>(
+                                        value: category,
+                                        child: Text(category.label),
+                                      ),
+                                )
+                                .toList(growable: false),
+                            onChanged: (HymnCategory? next) {
+                              if (next != null) {
+                                setState(() {
+                                  _selectedCategory = next;
+                                });
+                              }
+                            },
                           ),
                           const SizedBox(height: 12),
                           Container(
@@ -628,9 +733,11 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                                 color: colorScheme.primary,
                               ),
                               const SizedBox(width: 8),
-                              Text(
-                                'Choir Cues: Tempo, Beats, Counts & Key',
-                                style: textTheme.titleMedium,
+                              Expanded(
+                                child: Text(
+                                  'Choir Cues: Beats, Tempo, Count & Chord',
+                                  style: textTheme.titleMedium,
+                                ),
                               ),
                             ],
                           ),
@@ -639,35 +746,37 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
                               Expanded(
-                                child: Container(
-                                  key: _tempoFieldKey,
-                                  child: TextFormField(
-                                    key: const Key('editor_tempo_field'),
-                                    controller: _tempoController,
-                                    keyboardType: TextInputType.number,
-                                    textInputAction: TextInputAction.next,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Tempo (BPM)',
-                                      hintText: '76',
-                                    ),
-                                    validator: _validateTempo,
+                                child: TextFormField(
+                                  key: const Key('editor_beats_field'),
+                                  controller: _beatsController,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: <TextInputFormatter>[
+                                    FilteringTextInputFormatter.digitsOnly,
+                                  ],
+                                  textInputAction: TextInputAction.next,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Beats (Opt.)',
+                                    hintText: '045, 112',
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Container(
-                                  key: _beatsFieldKey,
+                                  key: _tempoFieldKey,
                                   child: TextFormField(
-                                    key: const Key('editor_beats_field'),
-                                    controller: _beatsController,
+                                    key: const Key('editor_tempo_field'),
+                                    controller: _tempoController,
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: <TextInputFormatter>[
+                                      FilteringTextInputFormatter.digitsOnly,
+                                    ],
                                     textInputAction: TextInputAction.next,
                                     decoration: const InputDecoration(
-                                      labelText: 'Beats',
-                                      hintText: '4/4, 3/4, 6/8',
+                                      labelText: 'Tempo (BPM)',
+                                      hintText: '100',
                                     ),
-                                    validator: (String? value) =>
-                                        _validateRequired(value, 'Beats'),
+                                    validator: _validateTempo,
                                   ),
                                 ),
                               ),
@@ -680,17 +789,39 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                               Expanded(
                                 flex: 3,
                                 child: Container(
-                                  key: _countsFieldKey,
-                                  child: TextFormField(
-                                    key: const Key('editor_counts_field'),
-                                    controller: _countsController,
-                                    textInputAction: TextInputAction.next,
+                                  key: const Key('editor_counts_dropdown'),
+                                  child: DropdownButtonFormField<String>(
+                                    key: _countFormFieldKey,
+                                    initialValue: _selectedCount,
+                                    isExpanded: true,
+                                    menuMaxHeight: 320,
                                     decoration: const InputDecoration(
-                                      labelText: 'Counts / Entry Cue',
-                                      hintText: '4-beat count-in',
+                                      labelText: 'Count',
                                     ),
-                                    validator: (String? value) =>
-                                        _validateRequired(value, 'Counts'),
+                                    items: <DropdownMenuItem<String>>[
+                                      ...countOptions.map(
+                                        (String option) =>
+                                            DropdownMenuItem<String>(
+                                              value: option,
+                                              child: Text(
+                                                option,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                      ),
+                                      DropdownMenuItem<String>(
+                                        value: _addCustomCountValue,
+                                        child: Text(
+                                          '+ Add Custom Count...',
+                                          style: textTheme.bodyMedium?.copyWith(
+                                            color: colorScheme.primary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: _handleCountChanged,
                                   ),
                                 ),
                               ),
@@ -704,11 +835,11 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                                     controller: _keyController,
                                     textInputAction: TextInputAction.next,
                                     decoration: const InputDecoration(
-                                      labelText: 'Musical Key',
+                                      labelText: 'Chord',
                                       hintText: 'G, D, Eb',
                                     ),
                                     validator: (String? value) =>
-                                        _validateRequired(value, 'Musical key'),
+                                        _validateRequired(value, 'Chord'),
                                   ),
                                 ),
                               ),
@@ -850,4 +981,55 @@ final class _InvalidFieldTarget {
 
   final GlobalKey key;
   final String snackBarMessage;
+}
+
+class _AddCustomCountDialog extends StatefulWidget {
+  const _AddCustomCountDialog();
+
+  @override
+  State<_AddCustomCountDialog> createState() => _AddCustomCountDialogState();
+}
+
+class _AddCustomCountDialogState extends State<_AddCustomCountDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.of(context).pop(_controller.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('custom_count_dialog'),
+      title: const Text('Add Custom Count'),
+      content: TextField(
+        key: const Key('custom_count_input'),
+        controller: _controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(
+          labelText: 'Count label',
+          hintText: 'e.g. 6 Count, 12/8, 5/4',
+        ),
+        onSubmitted: (String _) => _submit(),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          key: const Key('confirm_custom_count_button'),
+          onPressed: _submit,
+          child: const Text('Add'),
+        ),
+      ],
+    );
+  }
 }

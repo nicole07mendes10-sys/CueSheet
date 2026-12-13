@@ -132,7 +132,7 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
                     horizontal: 12,
                     vertical: 9,
                   ),
-                  hintText: 'Search number, title, or lyrics...',
+                  hintText: 'Search hymn/page no., title, or lyrics...',
                   prefixIcon: const Icon(Icons.search, size: 20),
                   prefixIconConstraints: const BoxConstraints(
                     minWidth: 40,
@@ -336,7 +336,11 @@ class _HymnIndexRow extends StatelessWidget {
                   border: Border.all(color: colorScheme.outlineVariant),
                 ),
                 child: Text(
-                  hymn.displayNumber,
+                  hymn.hasHymnNumber
+                      ? hymn.displayNumber
+                      : (hymn.hasPageNumber
+                            ? 'p.${hymn.pageNumber.trim()}'
+                            : '—'),
                   style: textTheme.titleSmall?.copyWith(
                     color: colorScheme.primary,
                     fontWeight: FontWeight.w700,
@@ -361,7 +365,7 @@ class _HymnIndexRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${hymn.category.label} · ${hymn.beats} · ${hymn.tempoBpm} BPM',
+                      '${hymn.displayReference.isNotEmpty ? '${hymn.displayReference} · ' : ''}${hymn.category.label}${hymn.hasBeats ? ' · Beat ${hymn.beats}' : ''} · ${hymn.tempoBpm} BPM',
                       style: textTheme.bodySmall,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -380,7 +384,7 @@ class _HymnIndexRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  'Key of ${hymn.musicalKey}',
+                  'Chord ${hymn.musicalKey}',
                   style: AppTypography.chordStyle(
                     colorScheme.onSecondaryContainer,
                   ),

@@ -34,15 +34,23 @@ void main() {
       );
 
       final Hymn originalHymn = sampleHymns.first.copyWith(
+        pageNumber: '222',
         audioTracks: const <HymnAudioTrack>[track],
       );
       final Hymn decodedHymn = Hymn.fromJson(originalHymn.toJson());
 
       expect(decodedHymn.id, originalHymn.id);
+      expect(decodedHymn.pageNumber, '222');
       expect(decodedHymn.title, originalHymn.title);
       expect(decodedHymn.tempoBpm, originalHymn.tempoBpm);
       expect(decodedHymn.beats, originalHymn.beats);
       expect(decodedHymn.counts, originalHymn.counts);
+
+      // Backward compatibility: older JSON without `pageNumber` defaults to `''`.
+      final Map<String, Object?> legacyJson = Map<String, Object?>.of(
+        originalHymn.toJson(),
+      )..remove('pageNumber');
+      expect(Hymn.fromJson(legacyJson).pageNumber, '');
       expect(decodedHymn.audioTracks.length, 1);
       final HymnAudioTrack decodedTrack = decodedHymn.audioTracks.first;
       expect(decodedTrack.scope, AudioTrackScope.choirShared);
@@ -394,6 +402,8 @@ void main() {
           300,
           scrollable: readerScrollable,
         );
+        await tester.ensureVisible(addButton);
+        await tester.pumpAndSettle();
 
         // 1. Attach a "This Device Only" track.
         fakePicker.nextResult = const AudioPickResult.success(

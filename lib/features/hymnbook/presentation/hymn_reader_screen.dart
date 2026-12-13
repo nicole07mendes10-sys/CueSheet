@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../setlists/application/setlist_controller.dart';
 import '../../setlists/domain/setlist.dart';
+import '../application/chord_word_editor.dart';
 import '../application/hymnbook_controller.dart';
 import '../data/hymn_audio_service.dart';
 import '../domain/hymn.dart';
@@ -65,6 +66,8 @@ class HymnReaderScreen extends StatefulWidget {
 class _HymnReaderScreenState extends State<HymnReaderScreen> {
   late bool _showChords = widget.initialShowChords;
   late int _currentEntryIndex = widget.initialEntryIndex ?? 0;
+  int _transposeSemitones = 0;
+  String? _trackedHymnSignature;
   late final HymnAudioPickerService _audioPickerService =
       widget.audioPickerService ?? LocalHymnAudioPickerService();
   late final bool _ownsPlayerService = widget.audioPlayerService == null;
@@ -72,11 +75,72 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
       widget.audioPlayerService ?? JustAudioPlayerService();
 
   @override
+  void initState() {
+    super.initState();
+    _trackedHymnSignature = _signatureFor(
+      widget.controller.findById(_resolveEffectiveHymnId()),
+    );
+    widget.controller.addListener(_handleCatalogChanged);
+  }
+
+  @override
   void dispose() {
+    widget.controller.removeListener(_handleCatalogChanged);
     if (_ownsPlayerService) {
       _audioPlayerService.dispose();
     }
     super.dispose();
+  }
+
+  String _resolveEffectiveHymnId() {
+    final ServiceSetlist? activeSetlist =
+        (widget.setlistController != null && widget.setlistId != null)
+        ? widget.setlistController!.findById(widget.setlistId!)
+        : null;
+    if (activeSetlist != null && activeSetlist.entries.isNotEmpty) {
+      final int safeIndex = _currentEntryIndex.clamp(
+        0,
+        activeSetlist.entries.length - 1,
+      );
+      return activeSetlist.entries[safeIndex].hymnId;
+    }
+    return widget.hymnId;
+  }
+
+  String? _signatureFor(Hymn? hymn) {
+    if (hymn == null) {
+      return null;
+    }
+    final String versesBody = hymn.verses
+        .map((HymnVerse v) => '${v.label}:${v.lines.join('\n')}')
+        .join('|');
+    return '${hymn.id}|${hymn.musicalKey}|$versesBody';
+  }
+
+  void _handleCatalogChanged() {
+    final String? nextSignature = _signatureFor(
+      widget.controller.findById(_resolveEffectiveHymnId()),
+    );
+    if (nextSignature != _trackedHymnSignature) {
+      _trackedHymnSignature = nextSignature;
+      if (_transposeSemitones != 0 && mounted) {
+        setState(() {
+          _transposeSemitones = 0;
+        });
+      }
+    }
+  }
+
+  void _shiftTranspose(int delta) {
+    setState(() {
+      _transposeSemitones = stepTransposeOffset(_transposeSemitones, delta);
+    });
+  }
+
+  void _resetTranspose() {
+    setState(() {
+      _transposeSemitones = 0;
+    });
   }
 
   void _openEditor(Hymn hymn) {
@@ -165,7 +229,11 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
     unawaited(_audioPlayerService.stop());
     setState(() {
       _currentEntryIndex = nextIndex;
+      _transposeSemitones = 0;
     });
+    _trackedHymnSignature = _signatureFor(
+      widget.controller.findById(_resolveEffectiveHymnId()),
+    );
   }
 
   String _suggestedLabel(int existingCount) {
@@ -241,11 +309,22 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
         final ColorScheme colorScheme = theme.colorScheme;
         final TextTheme textTheme = theme.textTheme;
         final String? cueNote = activeEntry?.choirNote;
+        final String activeMusicalKey = transposeKeyName(
+          hymn.musicalKey,
+          _transposeSemitones,
+        );
+        final List<HymnVerse> displayedVerses = transposeHymnVerses(
+          hymn.verses,
+          _transposeSemitones,
+          sourceKey: hymn.musicalKey,
+        );
 
         return Scaffold(
           appBar: AppBar(
             title: Text(
-              'Hymn #${hymn.displayNumber}',
+              hymn.displayReference.isNotEmpty
+                  ? hymn.displayReference
+                  : hymn.title,
               style: textTheme.titleLarge,
             ),
             actions: <Widget>[
@@ -272,7 +351,10 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: <Widget>[
-                _HymnHeaderCard(hymn: hymn),
+                _HymnHeaderCard(
+                  hymn: hymn,
+                  activeMusicalKey: activeMusicalKey,
+                ),
                 if (cueNote != null && cueNote.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 10),
                   _SetlistChoirNoteBanner(
@@ -282,42 +364,57 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
                 ],
                 const SizedBox(height: 12),
                 Card(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: <Widget>[
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Column(
+                    children: <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: <Widget>[
-                            Text('Show Chords', style: textTheme.titleMedium),
-                            Text(
-                              _showChords
-                                  ? 'Musician view · chords aligned above lyrics'
-                                  : 'Vocalist view · lyrics only',
-                              style: textTheme.bodySmall,
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  'Show Chords',
+                                  style: textTheme.titleMedium,
+                                ),
+                                Text(
+                                  _showChords
+                                      ? 'Musician view · chords aligned above lyrics'
+                                      : 'Vocalist view · lyrics only',
+                                  style: textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                            Switch.adaptive(
+                              key: const Key('show_chords_switch'),
+                              value: _showChords,
+                              activeTrackColor: colorScheme.primary,
+                              onChanged: (bool value) {
+                                setState(() {
+                                  _showChords = value;
+                                });
+                              },
                             ),
                           ],
                         ),
-                        Switch.adaptive(
-                          key: const Key('show_chords_switch'),
-                          value: _showChords,
-                          activeTrackColor: colorScheme.primary,
-                          onChanged: (bool value) {
-                            setState(() {
-                              _showChords = value;
-                            });
-                          },
-                        ),
-                      ],
-                    ),
+                      ),
+                      const Divider(height: 1),
+                      _TransposeControlBar(
+                        activeKey: activeMusicalKey,
+                        semitones: _transposeSemitones,
+                        onDecrease: () => _shiftTranspose(-1),
+                        onIncrease: () => _shiftTranspose(1),
+                        onReset: _resetTranspose,
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 14),
-                ...hymn.verses.map(
+                ...displayedVerses.map(
                   (HymnVerse verse) => Padding(
                     padding: const EdgeInsets.only(bottom: 14),
                     child: _VerseSection(verse: verse, showChords: _showChords),
@@ -359,9 +456,13 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
 }
 
 class _HymnHeaderCard extends StatelessWidget {
-  const _HymnHeaderCard({required this.hymn});
+  const _HymnHeaderCard({
+    required this.hymn,
+    required this.activeMusicalKey,
+  });
 
   final Hymn hymn;
+  final String activeMusicalKey;
 
   @override
   Widget build(BuildContext context) {
@@ -393,14 +494,115 @@ class _HymnHeaderCard extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: <Widget>[
-                _MetaPill(label: 'Key of ${hymn.musicalKey}', highlight: true),
-                _MetaPill(label: '${hymn.beats} Beats'),
+                if (hymn.hasBeats) _MetaPill(label: 'Beat ${hymn.beats}'),
                 _MetaPill(label: '${hymn.tempoBpm} BPM'),
-                _MetaPill(label: hymn.counts),
+                if (hymn.counts.trim().isNotEmpty)
+                  _MetaPill(label: hymn.counts),
+                _MetaPill(label: 'Chord $activeMusicalKey', highlight: true),
               ],
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _TransposeControlBar extends StatelessWidget {
+  const _TransposeControlBar({
+    required this.activeKey,
+    required this.semitones,
+    required this.onDecrease,
+    required this.onIncrease,
+    required this.onReset,
+  });
+
+  final String activeKey;
+  final int semitones;
+  final VoidCallback onDecrease;
+  final VoidCallback onIncrease;
+  final VoidCallback onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final TextTheme textTheme = Theme.of(context).textTheme;
+    final String offsetLabel = semitones == 0
+        ? ''
+        : semitones > 0
+        ? ' (+$semitones)'
+        : ' ($semitones)';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(
+        children: <Widget>[
+          Text(
+            'Transpose',
+            style: textTheme.labelMedium?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            key: const Key('transpose_down_button'),
+            tooltip: 'Transpose down 1 semitone',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            style: IconButton.styleFrom(
+              side: BorderSide(color: colorScheme.outlineVariant),
+            ),
+            onPressed: onDecrease,
+            icon: const Icon(Icons.remove, size: 16),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            key: const Key('transpose_key_pill'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: semitones == 0
+                  ? colorScheme.surfaceContainer
+                  : colorScheme.primaryContainer,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: semitones == 0
+                    ? colorScheme.outlineVariant
+                    : colorScheme.primary.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Text(
+              'Key: $activeKey$offsetLabel',
+              style: AppTypography.chordStyle(
+                semitones == 0
+                    ? colorScheme.onSurface
+                    : colorScheme.onPrimaryContainer,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
+            key: const Key('transpose_up_button'),
+            tooltip: 'Transpose up 1 semitone',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+            style: IconButton.styleFrom(
+              side: BorderSide(color: colorScheme.outlineVariant),
+            ),
+            onPressed: onIncrease,
+            icon: const Icon(Icons.add, size: 16),
+          ),
+          const Spacer(),
+          if (semitones != 0)
+            TextButton(
+              key: const Key('transpose_reset_button'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: onReset,
+              child: const Text('Reset'),
+            ),
+        ],
       ),
     );
   }

@@ -10,7 +10,7 @@ The Setlists feature organizes hymns into ordered liturgical and rehearsal lineu
    - In **Member mode** (default), the view is read-only.
 2. **Admin Setlist Management (`SetlistsScreen` & `SetlistDetailScreen`)**:
    - Toggling **Admin** ON in `AppShell` reveals **New Setlist** (`Key('new_setlist_button')`) and delete actions (`Key('delete_setlist_<id>')`, with confirmation dialog) on `SetlistsScreen`.
-   - Opening a setlist shows its ordered hymn entries resolved live from `HymnbookController` (order badge, `LiturgicalSlot` pill, hymn number, `Asul` title, `Key · Beats · Tempo · Counts` summary, and optional `choirNote`).
+   - Opening a setlist shows its ordered hymn entries resolved live from `HymnbookController` (order badge, `LiturgicalSlot` pill, `#Number · p. Page` reference, `Asul` title, `Beat · Tempo · Count · Chord` summary, and optional `choirNote`).
    - When Admin Mode is ON inside `SetlistDetailScreen`, admins can drag-to-reorder rows (`ReorderableListView.builder`), remove entries, and tap **Add Hymn** (`Key('setlist_add_hymn_button')`) to open `SetlistEntryPickerSheet` (with `LiturgicalSlot` chips, optional choir note, and live searchable hymn list).
    - Admins browsing a hymn directly from the Hymnbook can also tap **Add to Setlist** (`Key('add_to_setlist_button')`) in `HymnReaderScreen`'s `AppBar` to append the current hymn into any existing setlist.
 3. **Live Mass Cue Stepping (`HymnReaderScreen`)**:

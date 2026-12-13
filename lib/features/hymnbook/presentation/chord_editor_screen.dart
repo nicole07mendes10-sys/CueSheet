@@ -3,9 +3,26 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../application/chord_word_editor.dart';
 
+/// Strongly typed result returned from [ChordEditorScreen] when the Admin
+/// taps **Apply Chords**.
+@immutable
+final class ChordEditorResult {
+  /// Creates an immutable [ChordEditorResult].
+  const ChordEditorResult({
+    required this.lyricsText,
+    required this.musicalKey,
+  });
+
+  /// Updated inline-chord lyrics text.
+  final String lyricsText;
+
+  /// Updated musical key (reflecting any permanent transposition performed).
+  final String musicalKey;
+}
+
 /// Interactive tap-a-word chord placement screen launched from
-/// [HymnEditorScreen]. Returns the updated inline-chord lyrics string when
-/// the Admin taps **Apply Chords**, or `null` if cancelled.
+/// [HymnEditorScreen]. Returns a [ChordEditorResult] when the Admin taps
+/// **Apply Chords**, or `null` if cancelled.
 class ChordEditorScreen extends StatefulWidget {
   /// Creates a [ChordEditorScreen].
   const ChordEditorScreen({
@@ -30,6 +47,20 @@ class ChordEditorScreen extends StatefulWidget {
 
 class _ChordEditorScreenState extends State<ChordEditorScreen> {
   late ChordDocument _document = parseChordDocument(widget.initialLyricsText);
+  late String _musicalKey = widget.musicalKey.trim().isEmpty
+      ? 'G'
+      : widget.musicalKey.trim();
+  int _netSemitones = 0;
+
+  void _transposePermanent(int delta) {
+    final String nextKey = transposeKeyName(_musicalKey, delta);
+    final bool preferFlats = prefersFlatsForKey(nextKey);
+    setState(() {
+      _document = _document.transposed(delta, preferFlats: preferFlats);
+      _musicalKey = nextKey;
+      _netSemitones = stepTransposeOffset(_netSemitones, delta);
+    });
+  }
 
   Future<void> _editWordChord({
     required int sectionIndex,
@@ -45,7 +76,7 @@ class _ChordEditorScreenState extends State<ChordEditorScreen> {
           builder: (BuildContext sheetContext) => _ChordPickerSheet(
             wordLabel: token.word,
             existingChord: token.chord,
-            musicalKey: widget.musicalKey,
+            musicalKey: _musicalKey,
           ),
         );
 
@@ -64,7 +95,12 @@ class _ChordEditorScreenState extends State<ChordEditorScreen> {
   }
 
   void _applyAndClose() {
-    Navigator.of(context).pop(_document.serialize());
+    Navigator.of(context).pop(
+      ChordEditorResult(
+        lyricsText: _document.serialize(),
+        musicalKey: _musicalKey,
+      ),
+    );
   }
 
   @override
@@ -72,7 +108,12 @@ class _ChordEditorScreenState extends State<ChordEditorScreen> {
     final ThemeData theme = Theme.of(context);
     final ColorScheme colorScheme = theme.colorScheme;
     final TextTheme textTheme = theme.textTheme;
-    final String keyRoot = normalizeMusicalKeyRoot(widget.musicalKey);
+    final String keyRoot = normalizeMusicalKeyRoot(_musicalKey);
+    final String offsetSuffix = _netSemitones == 0
+        ? ''
+        : _netSemitones > 0
+        ? ' (+$_netSemitones)'
+        : ' ($_netSemitones)';
 
     return Scaffold(
       appBar: AppBar(
@@ -127,19 +168,98 @@ class _ChordEditorScreenState extends State<ChordEditorScreen> {
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: colorScheme.outlineVariant),
                   ),
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Icon(
-                        Icons.touch_app_outlined,
-                        size: 18,
-                        color: colorScheme.primary,
+                      Row(
+                        children: <Widget>[
+                          Text(
+                            'Transpose:',
+                            style: textTheme.labelMedium?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            key: const Key('editor_transpose_down_button'),
+                            tooltip: 'Transpose down 1 semitone',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 34,
+                              minHeight: 34,
+                            ),
+                            style: IconButton.styleFrom(
+                              side: BorderSide(
+                                color: colorScheme.outlineVariant,
+                              ),
+                            ),
+                            onPressed: () => _transposePermanent(-1),
+                            icon: const Icon(Icons.remove, size: 16),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            key: const Key('editor_transpose_key_pill'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _netSemitones == 0
+                                  ? colorScheme.surfaceContainerLow
+                                  : colorScheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: _netSemitones == 0
+                                    ? colorScheme.outlineVariant
+                                    : colorScheme.primary.withValues(
+                                        alpha: 0.35,
+                                      ),
+                              ),
+                            ),
+                            child: Text(
+                              'Key: $_musicalKey$offsetSuffix',
+                              style: AppTypography.chordStyle(
+                                _netSemitones == 0
+                                    ? colorScheme.onSurface
+                                    : colorScheme.onPrimaryContainer,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            key: const Key('editor_transpose_up_button'),
+                            tooltip: 'Transpose up 1 semitone',
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 34,
+                              minHeight: 34,
+                            ),
+                            style: IconButton.styleFrom(
+                              side: BorderSide(
+                                color: colorScheme.outlineVariant,
+                              ),
+                            ),
+                            onPressed: () => _transposePermanent(1),
+                            icon: const Icon(Icons.add, size: 16),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Tap any word to add, change, or remove a chord above it.',
-                          style: textTheme.bodySmall,
-                        ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: <Widget>[
+                          Icon(
+                            Icons.touch_app_outlined,
+                            size: 16,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Tap any word to add, change, or remove a chord above it.',
+                              style: textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

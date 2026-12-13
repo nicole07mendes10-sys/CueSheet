@@ -6,12 +6,13 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-101',
     number: 101,
+    pageNumber: '14',
     title: 'Holy, Holy, Holy',
     authorOrTune: 'Reginald Heber · NICAEA',
     musicalKey: 'D',
     tempoBpm: 72,
-    beats: '4/4',
-    counts: '4-beat count-in',
+    beats: '045',
+    counts: '4/4',
     category: HymnCategory.entrance,
     audioTracks: const <HymnAudioTrack>[
       HymnAudioTrack(
@@ -51,12 +52,13 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-102',
     number: 102,
+    pageNumber: '28',
     title: 'All Creatures of Our God and King',
     authorOrTune: 'Francis of Assisi · LASST UNS ERFREUEN',
     musicalKey: 'D',
     tempoBpm: 96,
-    beats: '4/4',
-    counts: '1-2-3-4',
+    beats: '018',
+    counts: '4 Count',
     category: HymnCategory.entrance,
     verses: const <HymnVerse>[
       HymnVerse(
@@ -76,12 +78,13 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-104',
     number: 104,
+    pageNumber: '42',
     title: 'Be Thou My Vision',
     authorOrTune: 'Traditional Irish Melody · SLANE',
     musicalKey: 'G',
     tempoBpm: 76,
-    beats: '3/4',
-    counts: '3 counts',
+    beats: '112',
+    counts: '3/4',
     category: HymnCategory.general,
     audioTracks: const <HymnAudioTrack>[
       HymnAudioTrack(
@@ -121,12 +124,13 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-204',
     number: 204,
+    pageNumber: '86',
     title: 'Here I Am, Lord',
     authorOrTune: 'Dan Schutte',
     musicalKey: 'G',
     tempoBpm: 80,
-    beats: '4/4',
-    counts: '4-beat count-in',
+    beats: '032',
+    counts: '4 Count',
     category: HymnCategory.offertory,
     verses: const <HymnVerse>[
       HymnVerse(
@@ -153,12 +157,13 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-208',
     number: 208,
+    pageNumber: '112',
     title: 'Make Me a Channel of Your Peace',
     authorOrTune: 'Sebastian Temple · PRAYER OF ST. FRANCIS',
     musicalKey: 'C',
     tempoBpm: 74,
-    beats: '4/4',
-    counts: '2-bar intro',
+    beats: '024',
+    counts: '4/4',
     category: HymnCategory.offertory,
     verses: const <HymnVerse>[
       HymnVerse(
@@ -185,12 +190,13 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-305',
     number: 305,
+    pageNumber: '145',
     title: 'Bless the Lord, My Soul',
     authorOrTune: 'Jacques Berthier · TAIZÉ',
     musicalKey: 'F',
     tempoBpm: 68,
-    beats: '4/4',
-    counts: '4 counts',
+    beats: '064',
+    counts: '4 Count',
     category: HymnCategory.communion,
     verses: const <HymnVerse>[
       HymnVerse(
@@ -215,12 +221,13 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-312',
     number: 312,
+    pageNumber: '168',
     title: 'One Bread, One Body',
     authorOrTune: 'John Foley, SJ',
     musicalKey: 'G',
     tempoBpm: 76,
-    beats: '4/4',
-    counts: '1-2-3-4',
+    beats: '045',
+    counts: '4/4',
     category: HymnCategory.communion,
     verses: const <HymnVerse>[
       HymnVerse(
@@ -245,12 +252,13 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-401',
     number: 401,
+    pageNumber: '208',
     title: 'Go Make of All Disciples',
     authorOrTune: 'Leon M. Adkins · LANCASHIRE',
     musicalKey: 'C',
     tempoBpm: 96,
-    beats: '4/4',
-    counts: '4-beat count-in',
+    beats: '036',
+    counts: '4 Count',
     category: HymnCategory.recessional,
     verses: const <HymnVerse>[
       HymnVerse(
@@ -276,12 +284,13 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-502',
     number: 502,
+    pageNumber: '222',
     title: 'Amazing Grace',
     authorOrTune: 'John Newton · NEW BRITAIN',
     musicalKey: 'G',
     tempoBpm: 68,
-    beats: '3/4',
-    counts: '3 counts (pickup)',
+    beats: '112',
+    counts: '3 Count',
     category: HymnCategory.general,
     verses: const <HymnVerse>[
       HymnVerse(
@@ -307,12 +316,13 @@ final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-510',
     number: 510,
+    pageNumber: '234',
     title: 'How Great Thou Art',
     authorOrTune: 'Stuart K. Hine · O STORE GUD',
     musicalKey: 'A',
     tempoBpm: 72,
-    beats: '4/4',
-    counts: '1-2-3 (pickup)',
+    beats: '052',
+    counts: '3 Count',
     category: HymnCategory.general,
     verses: const <HymnVerse>[
       HymnVerse(

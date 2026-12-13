@@ -213,7 +213,7 @@ void main() {
 
       expect(find.byType(HymnReaderScreen), findsOneWidget);
       expect(find.text('1 of 4 · Entrance'), findsOneWidget);
-      expect(find.text('Hymn #101'), findsOneWidget);
+      expect(find.text('#101 · p. 14'), findsOneWidget);
 
       // Prev is disabled at index 0.
       final TextButton prevAtStart = tester.widget<TextButton>(
@@ -226,7 +226,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('2 of 4 · Offertory'), findsOneWidget);
-      expect(find.text('Hymn #204'), findsOneWidget);
+      expect(find.text('#204 · p. 86'), findsOneWidget);
       expect(find.text('Here I Am, Lord'), findsOneWidget);
 
       // Step Prev -> back to Entrance.
@@ -256,19 +256,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('#101 · p. 14'), findsOneWidget);
       expect(
-        find.text('Key of D · 4/4 · 72 BPM · 4-beat count-in'),
+        find.text('Beat 045 · 72 BPM · 4/4 · Chord D'),
         findsOneWidget,
       );
 
       final Hymn original = hymnbook.findById('hymn-101')!;
       hymnbook.updateHymn(
-        original.copyWith(musicalKey: 'Eb', tempoBpm: 78, counts: '2 counts'),
+        original.copyWith(musicalKey: 'Eb', tempoBpm: 78, counts: '2 Count'),
       );
       await tester.pumpAndSettle();
 
       expect(
-        find.text('Key of Eb · 4/4 · 78 BPM · 2 counts'),
+        find.text('Beat 045 · 78 BPM · 2 Count · Chord Eb'),
         findsOneWidget,
       );
     },

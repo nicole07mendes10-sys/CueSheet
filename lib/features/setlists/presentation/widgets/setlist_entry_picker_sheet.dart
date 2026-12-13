@@ -207,7 +207,9 @@ class _SetlistEntryPickerSheetState extends State<SetlistEntryPickerSheet> {
                               child: Row(
                                 children: <Widget>[
                                   Text(
-                                    '#${hymn.displayNumber}',
+                                    hymn.displayReference.isNotEmpty
+                                        ? hymn.displayReference
+                                        : '—',
                                     style: textTheme.titleSmall?.copyWith(
                                       color: colorScheme.primary,
                                       fontWeight: FontWeight.w700,
@@ -229,7 +231,7 @@ class _SetlistEntryPickerSheetState extends State<SetlistEntryPickerSheet> {
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                         Text(
-                                          '${hymn.beats} · ${hymn.tempoBpm} BPM',
+                                          '${hymn.hasBeats ? 'Beat ${hymn.beats} · ' : ''}${hymn.tempoBpm} BPM · ${hymn.counts}',
                                           style: textTheme.bodySmall,
                                         ),
                                       ],
@@ -246,7 +248,7 @@ class _SetlistEntryPickerSheetState extends State<SetlistEntryPickerSheet> {
                                       borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: Text(
-                                      'Key of ${hymn.musicalKey}',
+                                      'Chord ${hymn.musicalKey}',
                                       style: AppTypography.chordStyle(
                                         colorScheme.onSecondaryContainer,
                                       ),

@@ -231,6 +231,7 @@ final class Hymn {
     required this.id,
     required this.number,
     this.code,
+    this.pageNumber = '',
     required this.title,
     required this.authorOrTune,
     required this.musicalKey,
@@ -265,12 +266,13 @@ final class Hymn {
       id: JsonParsing.readRequiredString(json, 'id'),
       number: JsonParsing.readRequiredInt(json, 'number'),
       code: JsonParsing.readOptionalString(json, 'code'),
+      pageNumber: JsonParsing.readOptionalString(json, 'pageNumber') ?? '',
       title: JsonParsing.readRequiredString(json, 'title'),
       authorOrTune: JsonParsing.readOptionalString(json, 'authorOrTune') ?? '',
       musicalKey: JsonParsing.readRequiredString(json, 'musicalKey'),
       tempoBpm: JsonParsing.readRequiredInt(json, 'tempoBpm'),
-      beats: JsonParsing.readRequiredString(json, 'beats'),
-      counts: JsonParsing.readRequiredString(json, 'counts'),
+      beats: JsonParsing.readOptionalString(json, 'beats') ?? '',
+      counts: JsonParsing.readOptionalString(json, 'counts') ?? '',
       category: HymnCategory.fromName(
         JsonParsing.readRequiredString(json, 'category'),
       ),
@@ -282,16 +284,45 @@ final class Hymn {
   /// Unique identifier (e.g. `hymn-104`).
   final String id;
 
-  /// Numeric sort key for the hymnal index.
+  /// Numeric sort key for the hymnal index (`0` when omitted in favor of page number).
   final int number;
 
   /// Optional alphanumeric hymnal code (e.g. `105A` or `H-12`).
   final String? code;
 
+  /// Optional hymnal page number (e.g. `14`, `222`).
+  final String pageNumber;
+
+  /// Whether a hymn number or alphanumeric code was explicitly set.
+  bool get hasHymnNumber => number > 0 || (code?.trim().isNotEmpty ?? false);
+
+  /// Whether a page number was provided.
+  bool get hasPageNumber => pageNumber.trim().isNotEmpty;
+
+  /// Whether a keyboard beat/style value is present.
+  bool get hasBeats => beats.trim().isNotEmpty;
+
   /// Display hymnal identifier (`code` if provided, otherwise `'$number'`).
   String get displayNumber {
     final String trimmed = code?.trim() ?? '';
     return trimmed.isNotEmpty ? trimmed : '$number';
+  }
+
+  /// Combined hymn & page reference (e.g. `#101 · p. 222`, `#101`, or `p. 222`).
+  String get displayReference {
+    final bool hasNum = hasHymnNumber;
+    final bool hasPage = hasPageNumber;
+    final String cleanPage = pageNumber.trim();
+    if (hasNum && hasPage) {
+      return '#$displayNumber · p. $cleanPage';
+    }
+    if (hasNum) {
+      return '#$displayNumber';
+    }
+    if (hasPage) {
+      return 'p. $cleanPage';
+    }
+    return '';
   }
 
   /// Hymn title displayed in editorial `Asul` typography.
@@ -300,16 +331,16 @@ final class Hymn {
   /// Author, lyricist, or traditional tune attribution.
   final String authorOrTune;
 
-  /// Musical key (e.g. `G`, `D`, `Eb`).
+  /// Musical key / chord center (e.g. `G`, `D`, `Eb`).
   final String musicalKey;
 
   /// Suggested rehearsal/service tempo in beats per minute.
   final int tempoBpm;
 
-  /// Time signature / beat pattern (e.g. `4/4`, `3/4`, `6/8`).
+  /// Keyboard numeric beat/style number (e.g. `045`, `112`), optional.
   final String beats;
 
-  /// Count-in or bar cue for choir entry (e.g. `4-beat count-in`, `3 counts`).
+  /// Count-in or meter cue for choir entry (e.g. `4 Count`, `3/4`).
   final String counts;
 
   /// Service placement category.
@@ -341,6 +372,7 @@ final class Hymn {
       'id': id,
       'number': number,
       if (code != null && code!.trim().isNotEmpty) 'code': code!.trim(),
+      if (pageNumber.trim().isNotEmpty) 'pageNumber': pageNumber.trim(),
       'title': title,
       'authorOrTune': authorOrTune,
       'musicalKey': musicalKey,
@@ -361,6 +393,7 @@ final class Hymn {
     int? number,
     String? code,
     bool clearCode = false,
+    String? pageNumber,
     String? title,
     String? authorOrTune,
     String? musicalKey,
@@ -375,6 +408,7 @@ final class Hymn {
       id: id ?? this.id,
       number: number ?? this.number,
       code: clearCode ? null : (code ?? this.code),
+      pageNumber: pageNumber ?? this.pageNumber,
       title: title ?? this.title,
       authorOrTune: authorOrTune ?? this.authorOrTune,
       musicalKey: musicalKey ?? this.musicalKey,
@@ -387,15 +421,20 @@ final class Hymn {
     );
   }
 
-  /// Returns `true` when [query] matches the hymn number, code, title, or lyrics.
+  /// Returns `true` when [query] matches the hymn number, code, page number,
+  /// title, author, or lyrics.
   bool matchesQuery(String query) {
     final String normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) {
       return true;
     }
 
-    if (displayNumber.toLowerCase().contains(normalized) ||
-        number.toString().contains(normalized)) {
+    if ((hasHymnNumber &&
+            (displayNumber.toLowerCase().contains(normalized) ||
+                number.toString().contains(normalized))) ||
+        (hasPageNumber &&
+            (pageNumber.trim().toLowerCase().contains(normalized) ||
+                'p. ${pageNumber.trim()}'.toLowerCase().contains(normalized)))) {
       return true;
     }
     if (title.toLowerCase().contains(normalized)) {
