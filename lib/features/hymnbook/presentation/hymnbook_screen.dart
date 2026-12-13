@@ -326,8 +326,9 @@ class _HymnIndexRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: <Widget>[
               Container(
-                width: 40,
+                constraints: const BoxConstraints(minWidth: 42, maxWidth: 64),
                 height: 40,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: colorScheme.surfaceContainer,
@@ -335,11 +336,13 @@ class _HymnIndexRow extends StatelessWidget {
                   border: Border.all(color: colorScheme.outlineVariant),
                 ),
                 child: Text(
-                  '${hymn.number}',
+                  hymn.displayNumber,
                   style: textTheme.titleSmall?.copyWith(
                     color: colorScheme.primary,
                     fontWeight: FontWeight.w700,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               const SizedBox(width: 12),

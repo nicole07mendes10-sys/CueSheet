@@ -354,7 +354,7 @@ class _SetlistEntryRow extends StatelessWidget {
                         if (hymn != null) ...<Widget>[
                           const SizedBox(width: 6),
                           Text(
-                            '#${hymn!.number}',
+                            '#${hymn!.displayNumber}',
                             style: textTheme.labelMedium,
                           ),
                         ],

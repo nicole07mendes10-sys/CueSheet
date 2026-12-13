@@ -230,6 +230,7 @@ final class Hymn {
   Hymn({
     required this.id,
     required this.number,
+    this.code,
     required this.title,
     required this.authorOrTune,
     required this.musicalKey,
@@ -263,8 +264,9 @@ final class Hymn {
     return Hymn(
       id: JsonParsing.readRequiredString(json, 'id'),
       number: JsonParsing.readRequiredInt(json, 'number'),
+      code: JsonParsing.readOptionalString(json, 'code'),
       title: JsonParsing.readRequiredString(json, 'title'),
-      authorOrTune: JsonParsing.readRequiredString(json, 'authorOrTune'),
+      authorOrTune: JsonParsing.readOptionalString(json, 'authorOrTune') ?? '',
       musicalKey: JsonParsing.readRequiredString(json, 'musicalKey'),
       tempoBpm: JsonParsing.readRequiredInt(json, 'tempoBpm'),
       beats: JsonParsing.readRequiredString(json, 'beats'),
@@ -280,8 +282,17 @@ final class Hymn {
   /// Unique identifier (e.g. `hymn-104`).
   final String id;
 
-  /// Traditional hymnal number.
+  /// Numeric sort key for the hymnal index.
   final int number;
+
+  /// Optional alphanumeric hymnal code (e.g. `105A` or `H-12`).
+  final String? code;
+
+  /// Display hymnal identifier (`code` if provided, otherwise `'$number'`).
+  String get displayNumber {
+    final String trimmed = code?.trim() ?? '';
+    return trimmed.isNotEmpty ? trimmed : '$number';
+  }
 
   /// Hymn title displayed in editorial `Asul` typography.
   final String title;
@@ -329,6 +340,7 @@ final class Hymn {
     return <String, Object?>{
       'id': id,
       'number': number,
+      if (code != null && code!.trim().isNotEmpty) 'code': code!.trim(),
       'title': title,
       'authorOrTune': authorOrTune,
       'musicalKey': musicalKey,
@@ -347,6 +359,8 @@ final class Hymn {
   Hymn copyWith({
     String? id,
     int? number,
+    String? code,
+    bool clearCode = false,
     String? title,
     String? authorOrTune,
     String? musicalKey,
@@ -360,6 +374,7 @@ final class Hymn {
     return Hymn(
       id: id ?? this.id,
       number: number ?? this.number,
+      code: clearCode ? null : (code ?? this.code),
       title: title ?? this.title,
       authorOrTune: authorOrTune ?? this.authorOrTune,
       musicalKey: musicalKey ?? this.musicalKey,
@@ -372,14 +387,15 @@ final class Hymn {
     );
   }
 
-  /// Returns `true` when [query] matches the hymn number, title, or lyrics.
+  /// Returns `true` when [query] matches the hymn number, code, title, or lyrics.
   bool matchesQuery(String query) {
     final String normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) {
       return true;
     }
 
-    if (number.toString().contains(normalized)) {
+    if (displayNumber.toLowerCase().contains(normalized) ||
+        number.toString().contains(normalized)) {
       return true;
     }
     if (title.toLowerCase().contains(normalized)) {

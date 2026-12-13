@@ -207,7 +207,7 @@ class _SetlistEntryPickerSheetState extends State<SetlistEntryPickerSheet> {
                               child: Row(
                                 children: <Widget>[
                                   Text(
-                                    '#${hymn.number}',
+                                    '#${hymn.displayNumber}',
                                     style: textTheme.titleSmall?.copyWith(
                                       color: colorScheme.primary,
                                       fontWeight: FontWeight.w700,

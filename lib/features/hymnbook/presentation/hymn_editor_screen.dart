@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../application/hymnbook_controller.dart';
@@ -31,6 +33,15 @@ class HymnEditorScreen extends StatefulWidget {
 
 class _HymnEditorScreenState extends State<HymnEditorScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final ScrollController _scrollController = ScrollController();
+
+  final GlobalKey _numberFieldKey = GlobalKey();
+  final GlobalKey _titleFieldKey = GlobalKey();
+  final GlobalKey _tempoFieldKey = GlobalKey();
+  final GlobalKey _beatsFieldKey = GlobalKey();
+  final GlobalKey _countsFieldKey = GlobalKey();
+  final GlobalKey _keyFieldKey = GlobalKey();
+  final GlobalKey _versesFieldKey = GlobalKey();
 
   late final TextEditingController _numberController;
   late final TextEditingController _titleController;
@@ -43,7 +54,9 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
   late HymnCategory _selectedCategory;
   late final HymnOcrService _ocrService =
       widget.ocrService ?? MlKitHymnOcrService();
+
   bool _isScanning = false;
+  bool _isSaving = false;
 
   bool get _isEditing => widget.existingHymn != null;
 
@@ -52,7 +65,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     super.initState();
     final Hymn? hymn = widget.existingHymn;
     _numberController = TextEditingController(
-      text: hymn == null ? '' : '${hymn.number}',
+      text: hymn == null ? '' : hymn.displayNumber,
     );
     _titleController = TextEditingController(text: hymn?.title ?? '');
     _authorController = TextEditingController(text: hymn?.authorOrTune ?? '');
@@ -72,6 +85,7 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _numberController.dispose();
     _titleController.dispose();
     _authorController.dispose();
@@ -239,12 +253,24 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
   }
 
   void _save() {
+    if (_isSaving) {
+      return;
+    }
+    _dismissKeyboard();
+
     final FormState? form = _formKey.currentState;
     if (form == null || !form.validate()) {
+      _handleValidationFailure();
       return;
     }
 
-    final int number = int.parse(_numberController.text.trim());
+    setState(() {
+      _isSaving = true;
+    });
+
+    final _ResolvedHymnNumber resolved = _resolveNumberAndCode(
+      _numberController.text,
+    );
     final int tempoBpm = int.parse(_tempoController.text.trim());
     final List<HymnVerse> parsedVerses = parseHymnVerses(
       _versesController.text,
@@ -252,8 +278,10 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
 
     final Hymn? existing = widget.existingHymn;
     final Hymn nextHymn = Hymn(
-      id: existing?.id ?? 'hymn-$number-${DateTime.now().microsecondsSinceEpoch}',
-      number: number,
+      id: existing?.id ??
+          'hymn-${resolved.number}-${DateTime.now().microsecondsSinceEpoch}',
+      number: resolved.number,
+      code: resolved.code,
       title: _titleController.text.trim(),
       authorOrTune: _authorController.text.trim(),
       musicalKey: _keyController.text.trim(),
@@ -274,18 +302,135 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     Navigator.of(context).pop();
   }
 
+  void _handleValidationFailure() {
+    final _InvalidFieldTarget? firstInvalid = _findFirstInvalidField();
+    if (firstInvalid != null) {
+      final BuildContext? fieldContext = firstInvalid.key.currentContext;
+      if (fieldContext != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            fieldContext,
+            duration: const Duration(milliseconds: 250),
+            alignment: 0.15,
+          ),
+        );
+      } else if (_scrollController.hasClients) {
+        unawaited(
+          _scrollController.animateTo(
+            0,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+          ),
+        );
+      }
+      _showFeedback(firstInvalid.snackBarMessage);
+      return;
+    }
+
+    if (_scrollController.hasClients) {
+      unawaited(
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        ),
+      );
+    }
+    _showFeedback('Please fix the highlighted fields before saving.');
+  }
+
+  _InvalidFieldTarget? _findFirstInvalidField() {
+    final String? numberError = _validateNumber(_numberController.text);
+    if (numberError != null) {
+      return _InvalidFieldTarget(_numberFieldKey, numberError);
+    }
+    if (_validateRequired(_titleController.text, 'Hymn Title') != null) {
+      return _InvalidFieldTarget(
+        _titleFieldKey,
+        'Please enter a Hymn Title before saving',
+      );
+    }
+    if (_validateTempo(_tempoController.text) != null) {
+      return _InvalidFieldTarget(
+        _tempoFieldKey,
+        'Please enter a valid Tempo (20–260 BPM)',
+      );
+    }
+    if (_validateRequired(_beatsController.text, 'Beats') != null) {
+      return _InvalidFieldTarget(
+        _beatsFieldKey,
+        'Please enter Beats (e.g. 4/4) before saving',
+      );
+    }
+    if (_validateRequired(_countsController.text, 'Counts') != null) {
+      return _InvalidFieldTarget(
+        _countsFieldKey,
+        'Please enter Counts before saving',
+      );
+    }
+    if (_validateRequired(_keyController.text, 'Musical key') != null) {
+      return _InvalidFieldTarget(
+        _keyFieldKey,
+        'Please enter a Musical Key before saving',
+      );
+    }
+    if (_validateVerses(_versesController.text) != null) {
+      return _InvalidFieldTarget(
+        _versesFieldKey,
+        'Please enter or scan at least one lyric line',
+      );
+    }
+    return null;
+  }
+
+  _ResolvedHymnNumber _resolveNumberAndCode(String rawInput) {
+    final String trimmed = rawInput.trim();
+    if (trimmed.isEmpty) {
+      final Hymn? existing = widget.existingHymn;
+      if (existing != null) {
+        return _ResolvedHymnNumber(existing.number, null);
+      }
+      return _ResolvedHymnNumber(_nextAvailableNumber(), null);
+    }
+
+    final int? exactInt = int.tryParse(trimmed);
+    if (exactInt != null && exactInt > 0) {
+      return _ResolvedHymnNumber(exactInt, null);
+    }
+
+    final RegExpMatch? digitsMatch = RegExp(r'\d+').firstMatch(trimmed);
+    final int? extractedDigits = digitsMatch == null
+        ? null
+        : int.tryParse(digitsMatch.group(0)!);
+    final int sortNumber =
+        (extractedDigits != null && extractedDigits > 0)
+        ? extractedDigits
+        : _nextAvailableNumber();
+    return _ResolvedHymnNumber(sortNumber, trimmed);
+  }
+
+  int _nextAvailableNumber() {
+    int maxNum = 0;
+    for (final Hymn item in widget.controller.hymns) {
+      if (item.number > maxNum) {
+        maxNum = item.number;
+      }
+    }
+    return maxNum + 1;
+  }
+
   String? _validateNumber(String? value) {
     final String trimmed = value?.trim() ?? '';
-    final int? parsed = int.tryParse(trimmed);
-    if (parsed == null || parsed <= 0) {
-      return 'Enter a valid hymn number';
+    if (trimmed.isEmpty) {
+      return null;
     }
     final bool duplicate = widget.controller.hymns.any(
       (Hymn item) =>
-          item.number == parsed && item.id != widget.existingHymn?.id,
+          item.displayNumber.toLowerCase() == trimmed.toLowerCase() &&
+          item.id != widget.existingHymn?.id,
     );
     if (duplicate) {
-      return 'Hymn #$parsed already exists';
+      return 'Hymn #$trimmed already exists';
     }
     return null;
   }
@@ -318,274 +463,320 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     final ColorScheme colorScheme = theme.colorScheme;
     final TextTheme textTheme = theme.textTheme;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onTap: _dismissKeyboard,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(
-            _isEditing ? 'Edit Hymn #${widget.existingHymn!.number}' : 'New Hymn',
-            style: textTheme.titleLarge,
-          ),
-          actions: <Widget>[
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: TextButton(
-                onPressed: _save,
-                child: const Text('Save'),
-              ),
-            ),
-          ],
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          _isEditing
+              ? 'Edit Hymn #${widget.existingHymn!.displayNumber}'
+              : 'New Hymn',
+          style: textTheme.titleLarge,
         ),
-        body: SafeArea(
+        actions: <Widget>[
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: TextButton(
+              key: const Key('appbar_save_hymn_button'),
+              onPressed: _isSaving ? null : _save,
+              child: const Text('Save'),
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: _dismissKeyboard,
           child: Form(
             key: _formKey,
             child: SingleChildScrollView(
+              controller: _scrollController,
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text('Hymn Metadata', style: textTheme.titleMedium),
-                      const SizedBox(height: 12),
-                      Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          SizedBox(
-                            width: 108,
-                            child: TextFormField(
-                              key: const Key('editor_number_field'),
-                              controller: _numberController,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Number',
-                                hintText: '105',
+                          Text('Hymn Metadata', style: textTheme.titleMedium),
+                          const SizedBox(height: 12),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Expanded(
+                                flex: 2,
+                                child: Container(
+                                  key: _numberFieldKey,
+                                  child: TextFormField(
+                                    key: const Key('editor_number_field'),
+                                    controller: _numberController,
+                                    keyboardType: TextInputType.text,
+                                    textCapitalization:
+                                        TextCapitalization.characters,
+                                    textInputAction: TextInputAction.next,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Number (Opt.)',
+                                      hintText: '42, 105A',
+                                    ),
+                                    validator: _validateNumber,
+                                  ),
+                                ),
                               ),
-                              validator: _validateNumber,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                flex: 3,
+                                child: DropdownButtonFormField<HymnCategory>(
+                                  key: const Key('editor_category_field'),
+                                  initialValue: _selectedCategory,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Category',
+                                  ),
+                                  items: HymnCategory.values
+                                      .map(
+                                        (HymnCategory category) =>
+                                            DropdownMenuItem<HymnCategory>(
+                                              value: category,
+                                              child: Text(category.label),
+                                            ),
+                                      )
+                                      .toList(growable: false),
+                                  onChanged: (HymnCategory? next) {
+                                    if (next != null) {
+                                      setState(() {
+                                        _selectedCategory = next;
+                                      });
+                                    }
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Container(
+                            key: _titleFieldKey,
+                            child: TextFormField(
+                              key: const Key('editor_title_field'),
+                              controller: _titleController,
+                              textCapitalization: TextCapitalization.words,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: 'Hymn Title',
+                                hintText: 'e.g. Come, Thou Fount of Every Blessing',
+                              ),
+                              validator: (String? value) =>
+                                  _validateRequired(value, 'Hymn Title'),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<HymnCategory>(
-                              key: const Key('editor_category_field'),
-                              initialValue: _selectedCategory,
-                              decoration: const InputDecoration(
-                                labelText: 'Category',
-                              ),
-                              items: HymnCategory.values
-                                  .map(
-                                    (HymnCategory category) =>
-                                        DropdownMenuItem<HymnCategory>(
-                                          value: category,
-                                          child: Text(category.label),
-                                        ),
-                                  )
-                                  .toList(growable: false),
-                              onChanged: (HymnCategory? next) {
-                                if (next != null) {
-                                  setState(() {
-                                    _selectedCategory = next;
-                                  });
-                                }
-                              },
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            key: const Key('editor_author_field'),
+                            controller: _authorController,
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Author or Tune (Optional)',
+                              hintText: 'e.g. Robert Robinson · NETTLETON',
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        key: const Key('editor_title_field'),
-                        controller: _titleController,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Hymn Title',
-                          hintText: 'e.g. Come, Thou Fount of Every Blessing',
-                        ),
-                        validator: (String? value) =>
-                            _validateRequired(value, 'Title'),
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        key: const Key('editor_author_field'),
-                        controller: _authorController,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Author or Tune',
-                          hintText: 'e.g. Robert Robinson · NETTLETON',
-                        ),
-                        validator: (String? value) =>
-                            _validateRequired(value, 'Author or tune'),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Card(
-                color: colorScheme.surfaceContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Row(
+                  const SizedBox(height: 14),
+                  Card(
+                    color: colorScheme.surfaceContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          Icon(
-                            Icons.tune,
-                            size: 18,
-                            color: colorScheme.primary,
+                          Row(
+                            children: <Widget>[
+                              Icon(
+                                Icons.tune,
+                                size: 18,
+                                color: colorScheme.primary,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Choir Cues: Tempo, Beats, Counts & Key',
+                                style: textTheme.titleMedium,
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(height: 12),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Expanded(
+                                child: Container(
+                                  key: _tempoFieldKey,
+                                  child: TextFormField(
+                                    key: const Key('editor_tempo_field'),
+                                    controller: _tempoController,
+                                    keyboardType: TextInputType.number,
+                                    textInputAction: TextInputAction.next,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Tempo (BPM)',
+                                      hintText: '76',
+                                    ),
+                                    validator: _validateTempo,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Container(
+                                  key: _beatsFieldKey,
+                                  child: TextFormField(
+                                    key: const Key('editor_beats_field'),
+                                    controller: _beatsController,
+                                    textInputAction: TextInputAction.next,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Beats',
+                                      hintText: '4/4, 3/4, 6/8',
+                                    ),
+                                    validator: (String? value) =>
+                                        _validateRequired(value, 'Beats'),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Expanded(
+                                flex: 3,
+                                child: Container(
+                                  key: _countsFieldKey,
+                                  child: TextFormField(
+                                    key: const Key('editor_counts_field'),
+                                    controller: _countsController,
+                                    textInputAction: TextInputAction.next,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Counts / Entry Cue',
+                                      hintText: '4-beat count-in',
+                                    ),
+                                    validator: (String? value) =>
+                                        _validateRequired(value, 'Counts'),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                flex: 2,
+                                child: Container(
+                                  key: _keyFieldKey,
+                                  child: TextFormField(
+                                    key: const Key('editor_key_field'),
+                                    controller: _keyController,
+                                    textInputAction: TextInputAction.next,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Musical Key',
+                                      hintText: 'G, D, Eb',
+                                    ),
+                                    validator: (String? value) =>
+                                        _validateRequired(value, 'Musical key'),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
                           Text(
-                            'Choir Cues: Tempo, Beats, Counts & Key',
+                            'Lyrics & Inline Chords',
                             style: textTheme.titleMedium,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Expanded(
-                            child: TextFormField(
-                              key: const Key('editor_tempo_field'),
-                              controller: _tempoController,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Tempo (BPM)',
-                                hintText: '76',
+                          const SizedBox(height: 4),
+                          Text(
+                            'Place chords in brackets before words or syllables, e.g. [G]Come, Thou [D/F#]Fount. Separate verses with a blank line; prefix a section with "Chorus:" to highlight it.',
+                            style: textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              key: const Key('scan_lyrics_button'),
+                              onPressed: _isScanning
+                                  ? null
+                                  : _openScanSourceSheet,
+                              icon: _isScanning
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.document_scanner_outlined,
+                                      size: 18,
+                                    ),
+                              label: Text(
+                                _isScanning
+                                    ? 'Scanning hymn...'
+                                    : 'Scan Lyrics from Photo',
                               ),
-                              validator: _validateTempo,
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
+                          const SizedBox(height: 12),
+                          Container(
+                            key: _versesFieldKey,
                             child: TextFormField(
-                              key: const Key('editor_beats_field'),
-                              controller: _beatsController,
+                              key: const Key('editor_verses_field'),
+                              controller: _versesController,
+                              minLines: 7,
+                              maxLines: 14,
                               decoration: const InputDecoration(
-                                labelText: 'Beats',
-                                hintText: '4/4, 3/4, 6/8',
+                                alignLabelWithHint: true,
+                                hintText:
+                                    'Verse 1:\n[G]Come, Thou [D]Fount of [Em]every [C]blessing,\n[G]Tune my [D]heart to sing Thy [G]grace.',
                               ),
-                              validator: (String? value) =>
-                                  _validateRequired(value, 'Beats'),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Expanded(
-                            flex: 3,
-                            child: TextFormField(
-                              key: const Key('editor_counts_field'),
-                              controller: _countsController,
-                              decoration: const InputDecoration(
-                                labelText: 'Counts / Entry Cue',
-                                hintText: '4-beat count-in',
-                              ),
-                              validator: (String? value) =>
-                                  _validateRequired(value, 'Counts'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            flex: 2,
-                            child: TextFormField(
-                              key: const Key('editor_key_field'),
-                              controller: _keyController,
-                              decoration: const InputDecoration(
-                                labelText: 'Musical Key',
-                                hintText: 'G, D, Eb',
-                              ),
-                              validator: (String? value) =>
-                                  _validateRequired(value, 'Musical key'),
+                              validator: _validateVerses,
                             ),
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
-              const SizedBox(height: 14),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        'Lyrics & Inline Chords',
-                        style: textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Place chords in brackets before words or syllables, e.g. [G]Come, Thou [D/F#]Fount. Separate verses with a blank line; prefix a section with "Chorus:" to highlight it.',
-                        style: textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          key: const Key('scan_lyrics_button'),
-                          onPressed: _isScanning ? null : _openScanSourceSheet,
-                          icon: _isScanning
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.document_scanner_outlined,
-                                  size: 18,
-                                ),
-                          label: Text(
-                            _isScanning
-                                ? 'Scanning hymn...'
-                                : 'Scan Lyrics from Photo',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        key: const Key('editor_verses_field'),
-                        controller: _versesController,
-                        minLines: 7,
-                        maxLines: 14,
-                        decoration: const InputDecoration(
-                          alignLabelWithHint: true,
-                          hintText:
-                              'Verse 1:\n[G]Come, Thou [D]Fount of [Em]every [C]blessing,\n[G]Tune my [D]heart to sing Thy [G]grace.',
-                        ),
-                        validator: _validateVerses,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
-                key: const Key('save_hymn_button'),
-                onPressed: _save,
-                icon: const Icon(Icons.check),
-                label: Text(_isEditing ? 'Save Changes' : 'Add Hymn'),
-              ),
-              ],
             ),
           ),
         ),
       ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerHigh,
+          border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: ElevatedButton.icon(
+              key: const Key('save_hymn_button'),
+              onPressed: _isSaving ? null : _save,
+              icon: const Icon(Icons.check),
+              label: Text(_isEditing ? 'Save Changes' : 'Add Hymn'),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -647,3 +838,19 @@ List<HymnVerse> parseHymnVerses(String input) {
 }
 
 enum _OcrMergeAction { append, replace }
+
+@immutable
+final class _ResolvedHymnNumber {
+  const _ResolvedHymnNumber(this.number, this.code);
+
+  final int number;
+  final String? code;
+}
+
+@immutable
+final class _InvalidFieldTarget {
+  const _InvalidFieldTarget(this.key, this.snackBarMessage);
+
+  final GlobalKey key;
+  final String snackBarMessage;
+}

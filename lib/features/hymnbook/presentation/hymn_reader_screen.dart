@@ -244,7 +244,10 @@ class _HymnReaderScreenState extends State<HymnReaderScreen> {
 
         return Scaffold(
           appBar: AppBar(
-            title: Text('Hymn #${hymn.number}', style: textTheme.titleLarge),
+            title: Text(
+              'Hymn #${hymn.displayNumber}',
+              style: textTheme.titleLarge,
+            ),
             actions: <Widget>[
               if (widget.isAdminMode && widget.setlistController != null)
                 IconButton(
@@ -381,8 +384,10 @@ class _HymnHeaderCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(hymn.title, style: textTheme.displayMedium),
-            const SizedBox(height: 3),
-            Text(hymn.authorOrTune, style: textTheme.bodySmall),
+            if (hymn.authorOrTune.trim().isNotEmpty) ...<Widget>[
+              const SizedBox(height: 3),
+              Text(hymn.authorOrTune, style: textTheme.bodySmall),
+            ],
             const SizedBox(height: 12),
             Wrap(
               spacing: 6,
@@ -654,7 +659,7 @@ class _AddToSetlistDialogState extends State<_AddToSetlistDialog> {
     }
 
     return AlertDialog(
-      title: Text('Add #${widget.hymn.number} to Setlist'),
+      title: Text('Add #${widget.hymn.displayNumber} to Setlist'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

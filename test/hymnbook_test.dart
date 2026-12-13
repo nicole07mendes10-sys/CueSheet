@@ -551,6 +551,160 @@ Waking or sleeping, Thy presence my light.
       );
     },
   );
+
+  testWidgets(
+    'Number field accepts numeric & alphanumeric codes and saves cleanly',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HymnbookScreen(
+              controller: controller,
+              isAdminMode: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Numeric input ('42')
+      await tester.tap(find.byKey(const Key('add_hymn_button')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('editor_number_field')),
+        '42',
+      );
+      await tester.enterText(
+        find.byKey(const Key('editor_title_field')),
+        'Numeric Code Hymn',
+      );
+      await tester.enterText(
+        find.byKey(const Key('editor_verses_field')),
+        'Verse 1:\n[G]Sing praise to God.',
+      );
+      await tester.tap(find.byKey(const Key('appbar_save_hymn_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HymnEditorScreen), findsNothing);
+      expect(find.text('42'), findsOneWidget);
+      expect(find.text('Numeric Code Hymn'), findsOneWidget);
+
+      // 2. Alphanumeric input ('105A')
+      await tester.tap(find.byKey(const Key('add_hymn_button')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('editor_number_field')),
+        '105A',
+      );
+      await tester.enterText(
+        find.byKey(const Key('editor_title_field')),
+        'Supplement Chorus',
+      );
+      await tester.enterText(
+        find.byKey(const Key('editor_verses_field')),
+        'Verse 1:\n[D]Alphanumeric code test.',
+      );
+      final Finder saveBottom = find.byKey(const Key('save_hymn_button'));
+      await tester.ensureVisible(saveBottom);
+      await tester.pumpAndSettle();
+      await tester.tap(saveBottom);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HymnEditorScreen), findsNothing);
+      expect(find.text('105A'), findsOneWidget);
+      expect(find.text('Supplement Chorus'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Saving with missing Hymn Title scrolls to error and displays validation SnackBar',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+      final _FakeHymnOcrService fakeOcr = _FakeHymnOcrService()
+        ..nextResult = const HymnOcrResult.success(
+          rawText: 'Praise the Lord all nations',
+          formattedVersesText: 'Verse 1:\nPraise the Lord all nations',
+        );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (BuildContext context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (BuildContext _) => HymnEditorScreen(
+                          controller: controller,
+                          ocrService: fakeOcr,
+                        ),
+                      ),
+                    );
+                  },
+                  child: const Text('Open Editor'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open Editor'));
+      await tester.pumpAndSettle();
+
+      // Scan OCR text with no suggestedTitle.
+      final Finder scanButton = find.byKey(const Key('scan_lyrics_button'));
+      await tester.ensureVisible(scanButton);
+      await tester.pumpAndSettle();
+      await tester.tap(scanButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('scan_source_gallery')));
+      await tester.pumpAndSettle();
+
+      // Scroll down to bottom Add Hymn button and tap without a Title.
+      final Finder saveBottom = find.byKey(const Key('save_hymn_button'));
+      await tester.ensureVisible(saveBottom);
+      await tester.pumpAndSettle();
+      await tester.tap(saveBottom);
+      await tester.pumpAndSettle();
+
+      // Shows clear SnackBar and scrolls back up to show Title error.
+      expect(find.byType(HymnEditorScreen), findsOneWidget);
+      expect(
+        find.text('Please enter a Hymn Title before saving'),
+        findsOneWidget,
+      );
+      expect(find.text('Hymn Title is required'), findsOneWidget);
+
+      // Enter only Hymn Title (leaving Number and Author blank) and save!
+      await tester.enterText(
+        find.byKey(const Key('editor_title_field')),
+        'Scanned Praise Hymn',
+      );
+      await tester.ensureVisible(saveBottom);
+      await tester.pumpAndSettle();
+      await tester.tap(saveBottom);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HymnEditorScreen), findsNothing);
+      expect(
+        controller.hymns.any(
+          (Hymn item) =>
+              item.title == 'Scanned Praise Hymn' && item.number > 510,
+        ),
+        isTrue,
+      );
+    },
+  );
 }
 
 class _FakeHymnOcrService implements HymnOcrService {
