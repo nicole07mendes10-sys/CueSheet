@@ -7,6 +7,7 @@ import '../application/hymnbook_controller.dart';
 import '../data/hymn_ocr_service.dart';
 import '../domain/hymn.dart';
 import '../domain/hymn_ocr_result.dart';
+import 'chord_editor_screen.dart';
 
 /// Admin form screen for creating a new [Hymn] or editing an existing one.
 class HymnEditorScreen extends StatefulWidget {
@@ -100,6 +101,31 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
 
   void _dismissKeyboard() {
     FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  Future<void> _openChordEditor() async {
+    _dismissKeyboard();
+    final String rawLyrics = _versesController.text.trim();
+    if (rawLyrics.isEmpty) {
+      _showFeedback('Enter or scan lyrics first before editing chords.');
+      return;
+    }
+
+    final String? updatedLyrics = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (BuildContext context) => ChordEditorScreen(
+          initialLyricsText: _versesController.text,
+          musicalKey: _keyController.text,
+          hymnTitle: _titleController.text,
+        ),
+      ),
+    );
+
+    if (updatedLyrics != null && mounted) {
+      setState(() {
+        _versesController.text = updatedLyrics;
+      });
+    }
   }
 
   Future<void> _openScanSourceSheet() async {
@@ -733,6 +759,19 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                                     ? 'Scanning hymn...'
                                     : 'Scan Lyrics from Photo',
                               ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              key: const Key('edit_chords_button'),
+                              onPressed: _openChordEditor,
+                              icon: const Icon(
+                                Icons.music_note_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Edit Chords'),
                             ),
                           ),
                           const SizedBox(height: 12),

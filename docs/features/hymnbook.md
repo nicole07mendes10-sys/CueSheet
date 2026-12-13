@@ -18,6 +18,7 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
    - Toggling **Admin** ON in `AppShell` highlights `Admin ON` in the `AppBar`, reveals an **Add Hymn** button (`Key('add_hymn_button')`) on `HymnbookScreen`, and reveals **Edit Hymn** (`Key('edit_hymn_button')`) plus reference audio management controls in `HymnReaderScreen`.
    - `HymnEditorScreen` edits metadata (Number, Title, Author/Tune, Category) and the 4 core choir properties (**Tempo (BPM)**, **Beats**, **Counts**, and **Chords** via Musical Key + multi-line `[Chord]` verse markup).
    - **Scan Lyrics from Photo** (`Key('scan_lyrics_button')`) opens a Camera / Gallery bottom sheet, runs offline ML Kit text recognition (`MlKitHymnOcrService` on iOS/Android with `NSCameraUsageDescription` & `NSPhotoLibraryUsageDescription` in `ios/Runner/Info.plist`, plus `-ObjC`/`-all_load` `OTHER_LDFLAGS` and bundled `ios/Runner/LatinOCRResources.bundle` for iOS SwiftPM), flattens `TextLine`s across blocks (`reconstructTextWithLayoutBreaks`) so ML Kit block boundaries never split lines inside a stanza and only inserts paragraph breaks on genuine `centerY` pitch jumps with visible vertical space, normalizes section markers (`Ch:`/`Chorus`/`Refrain`, `(a)`/`(b)`/`1.`/`V1:` -> sequential `Verse N:`, `(bridge)`/`Bridge:`/`Pre-Chorus:`/`Coda:`/`Ending:`, plus unlabeled blank-line paragraphs -> `Verse N:`) via `formatRecognizedHymnText` and `parseHymnSections`, pre-fills empty Title/Lyrics (or prompts **Append to Lyrics** / **Replace Lyrics** for multi-page scans), and leaves everything editable for `[Chord]` markup so each section renders as its own card in `HymnReaderScreen`.
+   - **Edit Chords** (`Key('edit_chords_button')`) launches `ChordEditorScreen`, tokenizing lyrics and existing `[Chord]` annotations (including internal syllable chords like `won[D]derful`) into tappable words grouped by section. Tapping any word opens a chord picker sheet with **Key / Root** and **Chord Type** (`Major`, `Minor (m)`, `7`, `maj7`, `m7`, `sus2`, `sus4`, `7sus4`, `aug`, `dim`, `dim7`, `m7b5`, `add9`, `6`, `m6`, `9`, `m9`, `5`) dropdowns, an optional **Bass Note (Slash)** dropdown, **Quick Picks in Key**, a live preview pill, and **Apply Chord** / **Remove Chord**, writing updated inline chords back to `HymnEditorScreen` for saving on both user-created and built-in hymns.
    - Saving validates inputs, updates `HymnbookController`, and reflects changes live in both `HymnReaderScreen` and `HymnbookScreen`.
 4. **Admin Mode & Member Playback: Per-Hymn Reference Audios (`X / 5`, Max 10 MB)**:
    - Inside `HymnReaderScreen`, `ReferenceAudiosCard` displays attached clips, scope badges (`On Device`, `Choir · Pending sync`, or `Sample`), file size, and total local audio storage used by that hymn (e.g., `2.4 MB on device`).
@@ -37,8 +38,10 @@ The Hymnbook feature is CueSheet's core offline-first hymnal directory, music-st
 - `lib/features/hymnbook/data/hymn_repository.dart`
 - `lib/features/hymnbook/data/hymn_audio_service.dart`
 - `lib/features/hymnbook/data/hymn_ocr_service.dart`
+- `lib/features/hymnbook/application/chord_word_editor.dart`
 - `lib/features/hymnbook/application/hymnbook_controller.dart`
 - `lib/features/hymnbook/application/hymn_ocr_formatter.dart`
+- `lib/features/hymnbook/presentation/chord_editor_screen.dart`
 - `lib/features/hymnbook/presentation/hymnbook_screen.dart`
 - `lib/features/hymnbook/presentation/hymn_reader_screen.dart`
 - `lib/features/hymnbook/presentation/hymn_editor_screen.dart`

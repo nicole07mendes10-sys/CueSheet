@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:cuesheet/features/hymnbook/application/chord_word_editor.dart';
 import 'package:cuesheet/features/hymnbook/application/hymn_ocr_formatter.dart';
 import 'package:cuesheet/features/hymnbook/application/hymnbook_controller.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_audio_service.dart';
@@ -10,6 +13,7 @@ import 'package:cuesheet/features/hymnbook/data/hymn_repository.dart';
 import 'package:cuesheet/features/hymnbook/data/sample_hymns.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn_ocr_result.dart';
+import 'package:cuesheet/features/hymnbook/presentation/chord_editor_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_editor_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_reader_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymnbook_screen.dart';
@@ -982,6 +986,295 @@ I have already come
         ),
         isTrue,
       );
+    },
+  );
+
+  test(
+    'buildChordSymbol, parseChordSymbol, and diatonicQuickPicksForKey handle qualities, accidentals, and slash chords',
+    () {
+      const List<(String, String, String, String?)> cases =
+          <(String, String, String, String?)>[
+            ('G', 'G', '', null),
+            ('Am', 'A', 'm', null),
+            ('C#7', 'C#', '7', null),
+            ('Dbmaj7', 'Db', 'maj7', null),
+            ('Bbm7', 'Bb', 'm7', null),
+            ('Ebsus2', 'Eb', 'sus2', null),
+            ('Fsus4', 'F', 'sus4', null),
+            ('Gaug', 'G', 'aug', null),
+            ('F#dim', 'F#', 'dim', null),
+            ('D/F#', 'D', '', 'F#'),
+            ('Cm7/Bb', 'C', 'm7', 'Bb'),
+          ];
+
+      for (final (String symbol, String root, String quality, String? bass)
+          in cases) {
+        final ParsedChord? parsed = parseChordSymbol(symbol);
+        expect(parsed, isNotNull, reason: 'Expected $symbol to parse');
+        expect(parsed!.root, root);
+        expect(parsed.qualitySuffix, quality);
+        expect(parsed.bassNote, bass);
+        expect(
+          buildChordSymbol(
+            root: parsed.root,
+            qualitySuffix: parsed.qualitySuffix,
+            bassNote: parsed.bassNote,
+          ),
+          symbol,
+        );
+      }
+
+      expect(
+        diatonicQuickPicksForKey('G'),
+        <String>['G', 'Am', 'Bm', 'C', 'D', 'Em', 'D7', 'D/F#'],
+      );
+    },
+  );
+
+  test(
+    'parseChordDocument tokenizes plain lyrics, preserves internal syllable chords, and round-trips sections',
+    () {
+      const String plainLyrics = '''
+Verse 1:
+Come, Thou Fount of every blessing,
+Tune my heart to sing Thy grace.
+
+Chorus:
+Here I raise my Ebenezer;
+
+Bridge:
+Prone to wander, Lord I feel it.
+''';
+
+      final ChordDocument plainDoc = parseChordDocument(plainLyrics);
+      expect(plainDoc.sections.length, 3);
+      expect(plainDoc.sections[0].label, 'Verse 1');
+      expect(plainDoc.sections[1].label, 'Chorus');
+      expect(plainDoc.sections[1].isChorus, isTrue);
+      expect(plainDoc.sections[2].label, 'Bridge');
+      expect(plainDoc.sections[2].isChorus, isFalse);
+
+      // Add chord on "Come,", replace on "heart", add on "Here".
+      ChordDocument edited = plainDoc
+          .withTokenChord(
+            sectionIndex: 0,
+            lineIndex: 0,
+            tokenIndex: 0,
+            chord: 'G',
+          )
+          .withTokenChord(
+            sectionIndex: 0,
+            lineIndex: 1,
+            tokenIndex: 2,
+            chord: 'Em7',
+          )
+          .withTokenChord(
+            sectionIndex: 1,
+            lineIndex: 0,
+            tokenIndex: 0,
+            chord: 'D/F#',
+          );
+
+      // Replace [Em7] with [C], then remove [D/F#].
+      edited = edited
+          .withTokenChord(
+            sectionIndex: 0,
+            lineIndex: 1,
+            tokenIndex: 2,
+            chord: 'C',
+          )
+          .withTokenChord(
+            sectionIndex: 1,
+            lineIndex: 0,
+            tokenIndex: 0,
+            chord: null,
+          );
+
+      expect(
+        edited.serialize(),
+        'Verse 1:\n'
+        '[G]Come, Thou Fount of every blessing,\n'
+        'Tune my [C]heart to sing Thy grace.\n\n'
+        'Chorus:\n'
+        'Here I raise my Ebenezer;\n\n'
+        'Bridge:\n'
+        'Prone to wander, Lord I feel it.',
+      );
+
+      // Internal syllable chords stay intact without spaces on round-trip.
+      final ChordDocument midWordDoc = parseChordDocument(
+        'Verse 1:\n[A]Lord God Al[D]mighty!\nwon[D]derful',
+      );
+      expect(
+        midWordDoc.serialize(),
+        'Verse 1:\n[A]Lord God Al[D]mighty!\nwon[D]derful',
+      );
+    },
+  );
+
+  test(
+    'Editing a built-in hymn chord persists cleanly across LocalJsonHymnRepository reload',
+    () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'cuesheet_chord_persist_',
+      );
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final LocalJsonHymnRepository repo = LocalJsonHymnRepository(
+        directoryProvider: () async => tempDir,
+      );
+      final HymnbookController controller = HymnbookController(
+        repository: repo,
+      );
+      await controller.load();
+
+      final Hymn original = controller.findById('hymn-104')!;
+      final ChordDocument doc = parseChordDocument(
+        formatHymnVerses(original.verses),
+      );
+      // Change "Vision," ([D/F#]) in Verse 1 line 0 token 3 to [D7].
+      final ChordDocument updatedDoc = doc.withTokenChord(
+        sectionIndex: 0,
+        lineIndex: 0,
+        tokenIndex: 3,
+        chord: 'D7',
+      );
+      final List<HymnVerse> updatedVerses = parseHymnVerses(
+        updatedDoc.serialize(),
+      );
+      controller.updateHymn(original.copyWith(verses: updatedVerses));
+      await controller.flush();
+
+      // Reload into a fresh controller backed by the same JSON file.
+      final HymnbookController reloaded = HymnbookController(
+        repository: LocalJsonHymnRepository(
+          directoryProvider: () async => tempDir,
+        ),
+      );
+      await reloaded.load();
+
+      final Hymn persisted = reloaded.findById('hymn-104')!;
+      expect(
+        persisted.verses.first.lines.first,
+        '[G]Be Thou my [D7]Vision, O [Em7]Lord of my [Cmaj9]heart;',
+      );
+      // Verify adjacent mid-word chords in Verse 1 line 3 were preserved intact.
+      expect(
+        persisted.verses.first.lines[3],
+        '[G]Waking or [Em]sleeping, Thy [C]pres[D]ence my [G]light.',
+      );
+    },
+  );
+
+  testWidgets(
+    'Admin uses interactive Edit Chords dropdown flow on a default hymn and sees updated chord in HymnReaderScreen',
+    (WidgetTester tester) async {
+      final HymnbookController controller = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnReaderScreen(
+            hymnId: 'hymn-104',
+            controller: controller,
+            isAdminMode: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open HymnEditorScreen for built-in hymn 104 ("Be Thou My Vision").
+      await tester.tap(find.byKey(const Key('edit_hymn_button')));
+      await tester.pumpAndSettle();
+
+      // Open interactive ChordEditorScreen via "Edit Chords".
+      final Finder editChordsBtn = find.byKey(const Key('edit_chords_button'));
+      await tester.ensureVisible(editChordsBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(editChordsBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChordEditorScreen), findsOneWidget);
+
+      // Tap the word "Vision," in Verse 1 line 0 (token index 3).
+      await tester.tap(find.byKey(const Key('chord_word_0_0_3')));
+      await tester.pumpAndSettle();
+
+      // Pre-populated from existing [D/F#] chord.
+      expect(find.byKey(const Key('remove_chord_button')), findsOneWidget);
+      expect(find.text('D/F#'), findsWidgets);
+
+      // Clear Bass Note to None, choose Root "F#", and Chord Type "Minor (m)".
+      final Finder bassDropdown = find.byKey(const Key('chord_bass_dropdown'));
+      await tester.ensureVisible(bassDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(bassDropdown);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('None'),
+        -120,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('None').last);
+      await tester.pumpAndSettle();
+
+      final Finder rootDropdown = find.byKey(const Key('chord_root_dropdown'));
+      await tester.ensureVisible(rootDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(rootDropdown);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('F#'),
+        120,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('F#').last);
+      await tester.pumpAndSettle();
+
+      final Finder qualityDropdown = find.byKey(
+        const Key('chord_quality_dropdown'),
+      );
+      await tester.ensureVisible(qualityDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(qualityDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Minor (m)').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('chord_preview_pill')),
+          matching: find.text('F#m'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('apply_chord_button')));
+      await tester.pumpAndSettle();
+
+      // Apply Chords back to HymnEditorScreen.
+      await tester.tap(find.byKey(const Key('chord_editor_done_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ChordEditorScreen), findsNothing);
+      expect(find.byType(HymnEditorScreen), findsOneWidget);
+
+      // Save changes and confirm HymnReaderScreen renders F#m live.
+      await tester.tap(find.byKey(const Key('appbar_save_hymn_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HymnEditorScreen), findsNothing);
+      expect(find.byType(HymnReaderScreen), findsOneWidget);
+      expect(
+        controller.findById('hymn-104')!.verses.first.lines.first,
+        '[G]Be Thou my [F#m]Vision, O [Em7]Lord of my [Cmaj9]heart;',
+      );
+      expect(find.text('F#m'), findsWidgets);
     },
   );
 }
