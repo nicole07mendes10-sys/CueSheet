@@ -2,8 +2,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/constants/json_parsing.dart';
 import '../../../../core/services/pdf_export_service.dart';
+import '../../../../core/services/pdf_preview_action_service.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../hymnbook/application/hymnbook_controller.dart';
 import '../../hymnbook/domain/hymn.dart';
@@ -11,6 +11,7 @@ import '../../hymnbook/presentation/hymn_reader_screen.dart';
 import '../application/setlist_controller.dart';
 import '../domain/setlist.dart';
 import '../domain/setlist_pdf_generator.dart';
+import 'setlist_pdf_preview_screen.dart';
 import 'widgets/setlist_entry_picker_sheet.dart';
 
 /// Detail screen for a single [ServiceSetlist], displaying ordered hymn cues,
@@ -25,6 +26,8 @@ class SetlistDetailScreen extends StatelessWidget {
     required this.isAdminMode,
     this.pdfGenerator,
     this.pdfExportService,
+    this.pdfPreviewActionService,
+    this.pdfPreviewBuilder,
   });
 
   /// Identifier of the setlist being viewed.
@@ -44,6 +47,12 @@ class SetlistDetailScreen extends StatelessWidget {
 
   /// Optional PDF file storage override for testing.
   final PdfExportService? pdfExportService;
+
+  /// Optional share/print platform service override forwarded to [SetlistPdfPreviewScreen].
+  final PdfPreviewActionService? pdfPreviewActionService;
+
+  /// Optional PDF viewer widget builder override forwarded to [SetlistPdfPreviewScreen].
+  final PdfPreviewWidgetBuilder? pdfPreviewBuilder;
 
   Future<void> _openPdfExportSheet(
     BuildContext context,
@@ -69,40 +78,53 @@ class SetlistDetailScreen extends StatelessWidget {
       for (final Hymn hymn in hymnbookController.hymns) hymn.id: hymn,
     };
 
-    final PdfExportResult? result = await showModalBottomSheet<PdfExportResult>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (BuildContext sheetContext) => _SetlistPdfExportSheet(
-        setlistTitle: setlist.title,
-        hymnCount: setlist.entries.length,
-        onGenerateAndSave: (SetlistPdfOptions options) async {
-          final Uint8List pdfBytes = await generator.generate(
-            setlist: setlist,
-            hymnsById: hymnsById,
-            options: options,
-          );
-          final String fileName = generator.buildPdfFileName(setlist, options);
-          return exporter.savePdf(fileName: fileName, bytes: pdfBytes);
-        },
-      ),
-    );
+    final _PdfExportPayload? payload =
+        await showModalBottomSheet<_PdfExportPayload>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (BuildContext sheetContext) => _SetlistPdfExportSheet(
+            setlistTitle: setlist.title,
+            hymnCount: setlist.entries.length,
+            onGenerateAndSave: (SetlistPdfOptions options) async {
+              final Uint8List pdfBytes = await generator.generate(
+                setlist: setlist,
+                hymnsById: hymnsById,
+                options: options,
+              );
+              final String fileName = generator.buildPdfFileName(
+                setlist,
+                options,
+              );
+              final PdfExportResult result = await exporter.savePdf(
+                fileName: fileName,
+                bytes: pdfBytes,
+              );
+              return _PdfExportPayload(
+                result: result,
+                pdfBytes: pdfBytes,
+                options: options,
+              );
+            },
+          ),
+        );
 
-    if (result == null || !context.mounted) {
+    if (payload == null || !context.mounted) {
       return;
     }
 
-    final String sizeLabel = JsonParsing.formatByteSize(result.byteLength);
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Text(
-            'Saved ${result.fileName} ($sizeLabel) — available in Files > CueSheet',
-          ),
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => SetlistPdfPreviewScreen(
+          setlistTitle: setlist.title,
+          exportResult: payload.result,
+          pdfBytes: payload.pdfBytes,
+          options: payload.options,
+          actionService: pdfPreviewActionService,
+          previewBuilder: pdfPreviewBuilder,
         ),
-      );
+      ),
+    );
   }
 
   void _openPicker(BuildContext context, ServiceSetlist setlist) {
@@ -609,6 +631,19 @@ class _EmptySetlistState extends StatelessWidget {
   }
 }
 
+@immutable
+final class _PdfExportPayload {
+  const _PdfExportPayload({
+    required this.result,
+    required this.pdfBytes,
+    required this.options,
+  });
+
+  final PdfExportResult result;
+  final Uint8List pdfBytes;
+  final SetlistPdfOptions options;
+}
+
 class _SetlistPdfExportSheet extends StatefulWidget {
   const _SetlistPdfExportSheet({
     required this.setlistTitle,
@@ -618,7 +653,7 @@ class _SetlistPdfExportSheet extends StatefulWidget {
 
   final String setlistTitle;
   final int hymnCount;
-  final Future<PdfExportResult> Function(SetlistPdfOptions options)
+  final Future<_PdfExportPayload> Function(SetlistPdfOptions options)
   onGenerateAndSave;
 
   @override
@@ -640,7 +675,7 @@ class _SetlistPdfExportSheetState extends State<_SetlistPdfExportSheet> {
       _errorMessage = null;
     });
     try {
-      final PdfExportResult result = await widget.onGenerateAndSave(
+      final _PdfExportPayload payload = await widget.onGenerateAndSave(
         SetlistPdfOptions(
           version: _version,
           includeMusicalCues: _includeMusicalCues,
@@ -649,7 +684,7 @@ class _SetlistPdfExportSheetState extends State<_SetlistPdfExportSheet> {
       if (!mounted) {
         return;
       }
-      Navigator.of(context).pop(result);
+      Navigator.of(context).pop(payload);
     } on Object {
       if (!mounted) {
         return;
@@ -772,7 +807,9 @@ class _SetlistPdfExportSheetState extends State<_SetlistPdfExportSheet> {
                     ),
                   )
                 : const Icon(Icons.download_rounded, size: 18),
-            label: Text(_isExporting ? 'Generating PDF...' : 'Download PDF'),
+            label: Text(
+              _isExporting ? 'Generating PDF...' : 'Download & Preview PDF',
+            ),
           ),
         ],
       ),
