@@ -1,15 +1,20 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/constants/json_parsing.dart';
+import '../../../../core/services/pdf_export_service.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../hymnbook/application/hymnbook_controller.dart';
 import '../../hymnbook/domain/hymn.dart';
 import '../../hymnbook/presentation/hymn_reader_screen.dart';
 import '../application/setlist_controller.dart';
 import '../domain/setlist.dart';
+import '../domain/setlist_pdf_generator.dart';
 import 'widgets/setlist_entry_picker_sheet.dart';
 
 /// Detail screen for a single [ServiceSetlist], displaying ordered hymn cues,
-/// Admin reorder/add/remove controls, and opening [HymnReaderScreen] with cue stepping.
+/// Admin reorder/add/remove controls, PDF export, and [HymnReaderScreen] cue stepping.
 class SetlistDetailScreen extends StatelessWidget {
   /// Creates a [SetlistDetailScreen].
   const SetlistDetailScreen({
@@ -18,6 +23,8 @@ class SetlistDetailScreen extends StatelessWidget {
     required this.setlistController,
     required this.hymnbookController,
     required this.isAdminMode,
+    this.pdfGenerator,
+    this.pdfExportService,
   });
 
   /// Identifier of the setlist being viewed.
@@ -31,6 +38,72 @@ class SetlistDetailScreen extends StatelessWidget {
 
   /// Whether Admin editing controls are enabled.
   final bool isAdminMode;
+
+  /// Optional PDF generator override for testing.
+  final SetlistPdfGenerator? pdfGenerator;
+
+  /// Optional PDF file storage override for testing.
+  final PdfExportService? pdfExportService;
+
+  Future<void> _openPdfExportSheet(
+    BuildContext context,
+    ServiceSetlist setlist,
+  ) async {
+    if (setlist.entries.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('Add at least one hymn before downloading a PDF.'),
+          ),
+        );
+      return;
+    }
+
+    final SetlistPdfGenerator generator =
+        pdfGenerator ?? const SetlistPdfGenerator();
+    final PdfExportService exporter =
+        pdfExportService ?? const LocalPdfExportService();
+    final Map<String, Hymn> hymnsById = <String, Hymn>{
+      for (final Hymn hymn in hymnbookController.hymns) hymn.id: hymn,
+    };
+
+    final PdfExportResult? result = await showModalBottomSheet<PdfExportResult>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (BuildContext sheetContext) => _SetlistPdfExportSheet(
+        setlistTitle: setlist.title,
+        hymnCount: setlist.entries.length,
+        onGenerateAndSave: (SetlistPdfOptions options) async {
+          final Uint8List pdfBytes = await generator.generate(
+            setlist: setlist,
+            hymnsById: hymnsById,
+            options: options,
+          );
+          final String fileName = generator.buildPdfFileName(setlist, options);
+          return exporter.savePdf(fileName: fileName, bytes: pdfBytes);
+        },
+      ),
+    );
+
+    if (result == null || !context.mounted) {
+      return;
+    }
+
+    final String sizeLabel = JsonParsing.formatByteSize(result.byteLength);
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            'Saved ${result.fileName} ($sizeLabel) — available in Files > CueSheet',
+          ),
+        ),
+      );
+  }
 
   void _openPicker(BuildContext context, ServiceSetlist setlist) {
     showModalBottomSheet<void>(
@@ -109,6 +182,12 @@ class SetlistDetailScreen extends StatelessWidget {
           appBar: AppBar(
             title: Text(setlist.serviceDate, style: textTheme.titleLarge),
             actions: <Widget>[
+              IconButton(
+                key: const Key('setlist_export_pdf_button'),
+                tooltip: 'Download PDF',
+                onPressed: () => _openPdfExportSheet(context, setlist),
+                icon: const Icon(Icons.picture_as_pdf_rounded),
+              ),
               if (isAdminMode)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
@@ -524,6 +603,269 @@ class _EmptySetlistState extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SetlistPdfExportSheet extends StatefulWidget {
+  const _SetlistPdfExportSheet({
+    required this.setlistTitle,
+    required this.hymnCount,
+    required this.onGenerateAndSave,
+  });
+
+  final String setlistTitle;
+  final int hymnCount;
+  final Future<PdfExportResult> Function(SetlistPdfOptions options)
+  onGenerateAndSave;
+
+  @override
+  State<_SetlistPdfExportSheet> createState() => _SetlistPdfExportSheetState();
+}
+
+class _SetlistPdfExportSheetState extends State<_SetlistPdfExportSheet> {
+  SetlistPdfVersion _version = SetlistPdfVersion.chordsAndLyrics;
+  bool _includeMusicalCues = true;
+  bool _isExporting = false;
+  String? _errorMessage;
+
+  Future<void> _confirmDownload() async {
+    if (_isExporting) {
+      return;
+    }
+    setState(() {
+      _isExporting = true;
+      _errorMessage = null;
+    });
+    try {
+      final PdfExportResult result = await widget.onGenerateAndSave(
+        SetlistPdfOptions(
+          version: _version,
+          includeMusicalCues: _includeMusicalCues,
+        ),
+      );
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(result);
+    } on Object {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isExporting = false;
+        _errorMessage = 'Could not generate PDF. Please try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final TextTheme textTheme = theme.textTheme;
+    final double bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    return SingleChildScrollView(
+      key: const Key('setlist_pdf_export_sheet'),
+      padding: EdgeInsets.fromLTRB(20, 18, 20, 24 + bottomInset),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text('Download Setlist PDF', style: textTheme.titleLarge),
+          const SizedBox(height: 3),
+          Text(
+            '${widget.setlistTitle} · ${widget.hymnCount} ${widget.hymnCount == 1 ? 'hymn' : 'hymns'}',
+            style: textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Sheet Version',
+            style: textTheme.titleSmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 8),
+          _PdfVersionOptionCard(
+            key: const Key('pdf_version_lyrics_only'),
+            title: 'Lyrics Only',
+            subtitle: 'Clean verses & choruses for singers',
+            icon: Icons.subject_rounded,
+            selected: _version == SetlistPdfVersion.lyricsOnly,
+            onTap: _isExporting
+                ? null
+                : () {
+                    setState(() {
+                      _version = SetlistPdfVersion.lyricsOnly;
+                    });
+                  },
+          ),
+          const SizedBox(height: 8),
+          _PdfVersionOptionCard(
+            key: const Key('pdf_version_chords_and_lyrics'),
+            title: 'Chords & Lyrics',
+            subtitle:
+                "Inline chords transposed to this setlist's saved keys",
+            icon: Icons.music_note_rounded,
+            selected: _version == SetlistPdfVersion.chordsAndLyrics,
+            onTap: _isExporting
+                ? null
+                : () {
+                    setState(() {
+                      _version = SetlistPdfVersion.chordsAndLyrics;
+                    });
+                  },
+          ),
+          const SizedBox(height: 12),
+          Card(
+            color: colorScheme.surfaceContainer,
+            child: SwitchListTile.adaptive(
+              key: const Key('pdf_include_cues_switch'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 2,
+              ),
+              title: Text(
+                'Include Musical Cues',
+                style: textTheme.titleSmall?.copyWith(
+                  color: colorScheme.onSurface,
+                ),
+              ),
+              subtitle: Text(
+                'Include Beat, Tempo, Count & Key',
+                style: textTheme.bodySmall,
+              ),
+              value: _includeMusicalCues,
+              activeTrackColor: colorScheme.primary,
+              onChanged: _isExporting
+                  ? null
+                  : (bool value) {
+                      setState(() {
+                        _includeMusicalCues = value;
+                      });
+                    },
+            ),
+          ),
+          if (_errorMessage != null) ...<Widget>[
+            const SizedBox(height: 10),
+            Text(
+              _errorMessage!,
+              style: textTheme.bodySmall?.copyWith(color: colorScheme.error),
+            ),
+          ],
+          const SizedBox(height: 18),
+          ElevatedButton.icon(
+            key: const Key('pdf_download_confirm_button'),
+            onPressed: _isExporting ? null : _confirmDownload,
+            icon: _isExporting
+                ? SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colorScheme.onPrimary,
+                    ),
+                  )
+                : const Icon(Icons.download_rounded, size: 18),
+            label: Text(_isExporting ? 'Generating PDF...' : 'Download PDF'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PdfVersionOptionCard extends StatelessWidget {
+  const _PdfVersionOptionCard({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    final TextTheme textTheme = theme.textTheme;
+
+    return Material(
+      color: selected
+          ? colorScheme.primaryContainer
+          : colorScheme.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: selected ? colorScheme.primary : colorScheme.outlineVariant,
+          width: selected ? 1.5 : 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                icon,
+                size: 20,
+                color: selected
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      style: textTheme.titleSmall?.copyWith(
+                        color: selected
+                            ? colorScheme.onPrimaryContainer
+                            : colorScheme.onSurface,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: selected
+                            ? colorScheme.onPrimaryContainer.withValues(
+                                alpha: 0.85,
+                              )
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                selected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+                size: 20,
+                color: selected
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
         ),
       ),
     );

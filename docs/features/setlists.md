@@ -19,17 +19,27 @@ The Setlists feature organizes hymns into ordered liturgical and rehearsal lineu
      - A highlighted choir note banner (`_SetlistChoirNoteBanner`) when `choirNote` is present.
      - A bottom service cue bar (`_SetlistCueBar`) showing `X of N · <Slot>` with **Prev** (`Key('cue_prev_button')`) and **Next** (`Key('cue_next_button')`) controls that load each cue's own saved key as you step.
      - A **Save Key** button (`Key('reader_save_setlist_key_button')`, Admin Mode) inside `_TransposeControlBar` whenever the active transpose differs from the setlist entry's saved offset, switching to a **"Saved for Setlist"** badge (`Key('reader_saved_setlist_key_badge')`) once saved.
+4. **Downloadable Setlist PDF Export (All Roles)**:
+   - Tapping **Download PDF** (`Key('setlist_export_pdf_button')`) in `SetlistDetailScreen`'s `AppBar` (available to both Member and Admin modes) opens `_SetlistPdfExportSheet` (`Key('setlist_pdf_export_sheet')`).
+   - Users select **Lyrics Only** (`Key('pdf_version_lyrics_only')`) or **Chords & Lyrics** (`Key('pdf_version_chords_and_lyrics')`, default, using each entry's saved transposition) and toggle **Include Musical Cues** (`Key('pdf_include_cues_switch')`, default ON for Beat, Tempo, Count, Key & choir note).
+   - `SetlistPdfGenerator` outputs a print-friendly A4 PDF (banner, Order of Service summary, Proper headers, aligned chord-over-lyric wraps, Latin-1 safe Helvetica fonts, and `Page X of Y` footers) saved via `LocalPdfExportService` into `<documents>/CueSheet_PDFs/<Title>_Chords.pdf` or `_Lyrics.pdf` (surfaced in iOS Files via `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` in `ios/Runner/Info.plist`).
+5. **Hymn Setlist History (`HymnReaderScreen` -> `SetlistDetailScreen`)**:
+   - Inside `HymnReaderScreen`, the `AppBar` displays `Key('reader_setlist_history_button')` (with a live count badge `Key('reader_setlist_history_badge')` when 1+ setlists contain the hymn, backed by `buildHymnUsageHistory`).
+   - Tapping the icon opens `HymnSetlistHistorySheet` (`Key('hymn_setlist_history_sheet')`), showing a clean empty state when unused or chronologically sorted setlist cards (`Key('hymn_history_item_<setlistId>')`, newest `serviceDate` first, breaking equal/null ties by recency) with calendar badge, service date, slot pills, `2x` count for duplicate placements, and transposed `Key` labels when `transposeSemitones != 0`. Tapping any card pops the sheet and pushes `SetlistDetailScreen`.
 
 ## Key Widgets, State, and Data Models
 
 ### Files
+- `lib/features/setlists/domain/hymn_usage_history.dart`
 - `lib/features/setlists/domain/setlist.dart`
+- `lib/features/setlists/domain/setlist_pdf_generator.dart`
 - `lib/features/setlists/data/sample_setlists.dart`
 - `lib/features/setlists/data/setlist_repository.dart`
 - `lib/features/setlists/application/setlist_controller.dart`
 - `lib/features/setlists/presentation/setlists_screen.dart`
 - `lib/features/setlists/presentation/setlist_detail_screen.dart`
 - `lib/features/setlists/presentation/widgets/setlist_entry_picker_sheet.dart`
+- `lib/core/services/pdf_export_service.dart`
 - `lib/core/navigation/app_shell.dart`
 - `lib/features/hymnbook/presentation/hymn_reader_screen.dart`
 
@@ -39,6 +49,7 @@ The Setlists feature organizes hymns into ordered liturgical and rehearsal lineu
 - **`ServiceSetlist`** (`@immutable final class`): Holds `id`, `title`, `serviceDate`, `subtitle`, and unmodifiable `entries` (`List<SetlistEntry>`).
 - **`sampleSetlists`**: Offline seed setlists (`Sunday 9:00 AM Mass` and `Friday Evening Rehearsal`) referencing `sampleHymns`.
 - **`SetlistController`** (`ChangeNotifier`): Owned by `_AppShellState` alongside `HymnbookController`; loads and persists setlists offline via `SetlistRepository` (`LocalJsonSetlistRepository` -> `cuesheet_setlists.json`, falling back to `sampleSetlists` on first launch or corruption) and exposes `load`, `createSetlist`, `deleteSetlist`, `addEntry`, `removeEntry`, `reorderEntry`, `updateEntryTranspose`, and `findById`.
+- **`HymnUsageRecord` / `buildHymnUsageHistory` / `parseSetlistServiceDate`**: Pure Dart history resolver grouping matching `SetlistEntry` slots per setlist, parsing standard (`Sun, Dec 20, 2026`), legacy (`Sun, Dec 13`), and ISO dates without external packages, and sorting newest service dates first (falling back to setlist list order for equal/unparseable dates).
 
 ## Edge Cases & Error Handling
 
@@ -51,5 +62,5 @@ The Setlists feature organizes hymns into ordered liturgical and rehearsal lineu
 ## Verification Checklist
 
 - [x] `flutter analyze` passes with zero issues and no `dynamic` types.
-- [x] `flutter test` passes (`test/setlists_test.dart`, `test/hymnbook_test.dart`, and `test/widget_test.dart` covering sample setlist display, Admin-gated create/reorder/delete vs. Member read-only view, adding via picker and `HymnReaderScreen`, live hymn edit propagation, and Next/Prev cue stepping).
+- [x] `flutter test` passes (`test/setlists_test.dart`, `test/hymnbook_test.dart`, and `test/widget_test.dart` covering sample setlist display, Admin-gated create/reorder/delete vs. Member read-only view, adding via picker and `HymnReaderScreen`, live hymn edit propagation, Next/Prev cue stepping, per-setlist saved key transposition, downloadable Setlist PDF generation/storage, and Hymn Setlist History parsing, sorting, badge count, empty/populated sheet, and `SetlistDetailScreen` navigation).
 - [ ] Visual check on iOS Simulator (Light & Dark modes): `SetlistsScreen` compact cards, `SetlistDetailScreen` drag reordering and choir note boxes, `SetlistEntryPickerSheet` keyboard dismissal, and `HymnReaderScreen` bottom cue bar (`1 of 4 · Entrance`).

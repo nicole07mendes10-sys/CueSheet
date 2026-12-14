@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/services/screen_wake_service.dart';
 import '../../../../core/theme/app_typography.dart';
 import '../../setlists/application/setlist_controller.dart';
+import '../../setlists/domain/hymn_usage_history.dart';
 import '../../setlists/domain/setlist.dart';
+import '../../setlists/presentation/setlist_detail_screen.dart';
 import '../application/chord_word_editor.dart';
 import '../application/hymnbook_controller.dart';
 import '../data/hymn_audio_service.dart';
@@ -14,6 +16,7 @@ import '../data/reader_preferences_repository.dart';
 import '../domain/hymn.dart';
 import 'hymn_editor_screen.dart';
 import 'widgets/chord_lyric_line.dart';
+import 'widgets/hymn_setlist_history_sheet.dart';
 import 'widgets/reference_audios_card.dart';
 
 /// Dedicated hymn sheet reader formatted for choir music stands and rehearsals.
@@ -462,6 +465,41 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
     );
   }
 
+  Future<void> _showSetlistHistorySheet({
+    required Hymn hymn,
+    required List<HymnUsageRecord> records,
+  }) async {
+    final NavigatorState navigator = Navigator.of(context);
+    final SetlistController? setlists = widget.setlistController;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (BuildContext sheetContext) => HymnSetlistHistorySheet(
+        hymn: hymn,
+        records: records,
+        onSelectSetlist: (ServiceSetlist selectedSetlist) {
+          Navigator.of(sheetContext).pop();
+          if (setlists == null) {
+            return;
+          }
+          _turnOffAutoScroll(notifyUi: false);
+          unawaited(_audioPlayerService.stop());
+          navigator.push(
+            MaterialPageRoute<void>(
+              builder: (BuildContext context) => SetlistDetailScreen(
+                setlistId: selectedSetlist.id,
+                setlistController: setlists,
+                hymnbookController: widget.controller,
+                isAdminMode: widget.isAdminMode,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showAddAudioSheet(Hymn hymn) async {
     if (!hymn.canAddAudioTrack) {
       return;
@@ -594,6 +632,13 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
         final ThemeData theme = Theme.of(context);
         final ColorScheme colorScheme = theme.colorScheme;
         final TextTheme textTheme = theme.textTheme;
+        final List<HymnUsageRecord> historyRecords =
+            widget.setlistController == null
+            ? const <HymnUsageRecord>[]
+            : buildHymnUsageHistory(
+                hymnId: hymn.id,
+                setlists: widget.setlistController!.setlists,
+              );
         final String? cueNote = activeEntry?.choirNote;
         final String activeMusicalKey = transposeKeyName(
           hymn.musicalKey,
@@ -612,8 +657,23 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
                   ? hymn.displayReference
                   : hymn.title,
               style: textTheme.titleLarge,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
             actions: <Widget>[
+              IconButton(
+                key: const Key('reader_setlist_history_button'),
+                tooltip: 'Setlist History',
+                onPressed: () => _showSetlistHistorySheet(
+                  hymn: hymn,
+                  records: historyRecords,
+                ),
+                icon: SetlistHistoryIconBadge(
+                  usageCount: historyRecords.length,
+                  badgeBorderColor:
+                      theme.appBarTheme.backgroundColor ?? colorScheme.surface,
+                ),
+              ),
               if (widget.isAdminMode && widget.setlistController != null)
                 IconButton(
                   key: const Key('add_to_setlist_button'),

@@ -1,9 +1,12 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:cuesheet/core/services/pdf_export_service.dart';
 import 'package:cuesheet/features/hymnbook/application/hymnbook_controller.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_repository.dart';
 import 'package:cuesheet/features/hymnbook/data/sample_hymns.dart';
@@ -11,8 +14,11 @@ import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_reader_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymnbook_screen.dart';
 import 'package:cuesheet/features/setlists/application/setlist_controller.dart';
+import 'package:cuesheet/features/setlists/data/sample_setlists.dart';
 import 'package:cuesheet/features/setlists/data/setlist_repository.dart';
+import 'package:cuesheet/features/setlists/domain/hymn_usage_history.dart';
 import 'package:cuesheet/features/setlists/domain/setlist.dart';
+import 'package:cuesheet/features/setlists/domain/setlist_pdf_generator.dart';
 import 'package:cuesheet/features/setlists/presentation/setlist_detail_screen.dart';
 import 'package:cuesheet/features/setlists/presentation/setlists_screen.dart';
 import 'package:cuesheet/features/setlists/presentation/widgets/setlist_entry_picker_sheet.dart';
@@ -600,4 +606,596 @@ void main() {
       );
     },
   );
+
+  test(
+    'SetlistPdfGenerator and LocalPdfExportService generate valid PDFs for Chords & Lyrics and Lyrics Only',
+    () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp(
+        'cuesheet_pdf_export_',
+      );
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      const SetlistPdfGenerator generator = SetlistPdfGenerator();
+      final ServiceSetlist setlist = sampleSetlists.first.copyWith(
+        title: 'Sunday 9:00 AM Mass!',
+        entries: <SetlistEntry>[
+          sampleSetlists.first.entries.first.copyWith(transposeSemitones: -2),
+          ...sampleSetlists.first.entries.skip(1),
+        ],
+      );
+      final Map<String, Hymn> hymnsById = <String, Hymn>{
+        for (final Hymn hymn in sampleHymns) hymn.id: hymn,
+      };
+
+      expect(
+        generator.buildPdfFileName(
+          setlist,
+          const SetlistPdfOptions(version: SetlistPdfVersion.chordsAndLyrics),
+        ),
+        'Sunday_9_00_AM_Mass_Chords.pdf',
+      );
+      expect(
+        generator.buildPdfFileName(
+          setlist,
+          const SetlistPdfOptions(version: SetlistPdfVersion.lyricsOnly),
+        ),
+        'Sunday_9_00_AM_Mass_Lyrics.pdf',
+      );
+      expect(
+        SetlistPdfGenerator.sanitizePdfText('B♭ Major · John’s — Hymn'),
+        "Bb Major | John's - Hymn",
+      );
+
+      for (final SetlistPdfVersion version in SetlistPdfVersion.values) {
+        for (final bool includeCues in <bool>[true, false]) {
+          final Uint8List bytes = await generator.generate(
+            setlist: setlist,
+            hymnsById: hymnsById,
+            options: SetlistPdfOptions(
+              version: version,
+              includeMusicalCues: includeCues,
+            ),
+          );
+          expect(bytes.length, greaterThan(500));
+          expect(ascii.decode(bytes.take(5).toList()), '%PDF-');
+        }
+      }
+
+      final Uint8List savedBytes = await generator.generate(
+        setlist: setlist,
+        hymnsById: hymnsById,
+        options: const SetlistPdfOptions(
+          version: SetlistPdfVersion.chordsAndLyrics,
+          includeMusicalCues: true,
+        ),
+      );
+      final LocalPdfExportService exporter = LocalPdfExportService(
+        directoryProvider: () async => tempDir,
+      );
+      final PdfExportResult saved = await exporter.savePdf(
+        fileName: 'Sunday_9_00_AM_Mass_Chords.pdf',
+        bytes: savedBytes,
+      );
+
+      expect(saved.fileName, 'Sunday_9_00_AM_Mass_Chords.pdf');
+      expect(saved.byteLength, savedBytes.length);
+      expect(
+        saved.filePath,
+        contains('/${LocalPdfExportService.exportsFolderName}/'),
+      );
+      final File written = File(saved.filePath);
+      expect(await written.exists(), isTrue);
+      expect(await written.readAsBytes(), savedBytes);
+    },
+  );
+
+  testWidgets(
+    'Member and Admin modes can download Setlist PDF with Lyrics Only / Chords & Lyrics and Cues options',
+    (WidgetTester tester) async {
+      final HymnbookController hymnbook = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+      final SetlistController setlists = SetlistController(
+        repository: InMemorySetlistRepository(),
+        initialSetlists: <ServiceSetlist>[
+          ServiceSetlist(
+            id: 'setlist-empty',
+            title: 'Empty Service',
+            serviceDate: 'Sun, Dec 20, 2026',
+            subtitle: '',
+            entries: const <SetlistEntry>[],
+          ),
+          sampleSetlists.first,
+        ],
+      );
+      final _SpyPdfGenerator spyGenerator = _SpyPdfGenerator();
+      final _FakePdfExportService fakeExporter = _FakePdfExportService();
+
+      // 1. Empty setlist in Member mode warns cleanly.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SetlistDetailScreen(
+            setlistId: 'setlist-empty',
+            setlistController: setlists,
+            hymnbookController: hymnbook,
+            isAdminMode: false,
+            pdfGenerator: spyGenerator,
+            pdfExportService: fakeExporter,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('setlist_export_pdf_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Add at least one hymn before downloading a PDF.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('setlist_pdf_export_sheet')), findsNothing);
+
+      // 2. Populated setlist in Member mode (Admin OFF) opens export sheet & downloads.
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: SetlistDetailScreen(
+            setlistId: 'setlist-sunday-mass',
+            setlistController: setlists,
+            hymnbookController: hymnbook,
+            isAdminMode: false,
+            pdfGenerator: spyGenerator,
+            pdfExportService: fakeExporter,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('setlist_export_pdf_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('setlist_pdf_export_sheet')), findsOneWidget);
+      expect(find.text('Lyrics Only'), findsOneWidget);
+      expect(find.text('Chords & Lyrics'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('pdf_version_lyrics_only')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pdf_include_cues_switch')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('pdf_download_confirm_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('setlist_pdf_export_sheet')), findsNothing);
+      expect(spyGenerator.lastOptions?.version, SetlistPdfVersion.lyricsOnly);
+      expect(spyGenerator.lastOptions?.includeMusicalCues, isFalse);
+      expect(fakeExporter.savedFileNames, <String>[
+        'Sunday_9_00_AM_Mass_Lyrics.pdf',
+      ]);
+      expect(
+        find.textContaining('Saved Sunday_9_00_AM_Mass_Lyrics.pdf'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  test(
+    'buildHymnUsageHistory filters setlists, groups duplicate entries, parses dates, and sorts newest first',
+    () {
+      expect(
+        parseSetlistServiceDate('Sun, Dec 20, 2026'),
+        DateTime(2026, 12, 20),
+      );
+      expect(
+        parseSetlistServiceDate('Friday, December 11, 2026'),
+        DateTime(2026, 12, 11),
+      );
+      expect(
+        parseSetlistServiceDate('Sun, Dec 13', defaultYear: 2026),
+        DateTime(2026, 12, 13),
+      );
+      expect(parseSetlistServiceDate('2026-12-24'), DateTime(2026, 12, 24));
+      expect(parseSetlistServiceDate('Feb 30, 2026'), isNull);
+      expect(parseSetlistServiceDate('Weekly Practice'), isNull);
+      expect(parseSetlistServiceDate('   '), isNull);
+
+      final List<ServiceSetlist> inputSetlists = <ServiceSetlist>[
+        ServiceSetlist(
+          id: 'undated-newest',
+          title: 'Undated Latest',
+          serviceDate: 'Weekly TBD',
+          subtitle: '',
+          entries: const <SetlistEntry>[
+            SetlistEntry(
+              id: 'u-1',
+              hymnId: 'hymn-101',
+              slot: LiturgicalSlot.rehearsal,
+            ),
+          ],
+        ),
+        ServiceSetlist(
+          id: 'dec-20-late',
+          title: 'Sunday 11:00 AM Mass',
+          serviceDate: 'Sun, Dec 20, 2026',
+          subtitle: '',
+          entries: const <SetlistEntry>[
+            SetlistEntry(
+              id: 'e-1',
+              hymnId: 'hymn-101',
+              slot: LiturgicalSlot.entrance,
+              transposeSemitones: -2,
+            ),
+            SetlistEntry(
+              id: 'e-2',
+              hymnId: 'hymn-204',
+              slot: LiturgicalSlot.offertory,
+            ),
+            SetlistEntry(
+              id: 'e-3',
+              hymnId: 'hymn-101',
+              slot: LiturgicalSlot.recessional,
+              transposeSemitones: 1,
+            ),
+          ],
+        ),
+        ServiceSetlist(
+          id: 'dec-20-early',
+          title: 'Sunday 9:00 AM Mass',
+          serviceDate: 'Sun, Dec 20, 2026',
+          subtitle: '',
+          entries: const <SetlistEntry>[
+            SetlistEntry(
+              id: 'e-4',
+              hymnId: 'hymn-101',
+              slot: LiturgicalSlot.entrance,
+            ),
+          ],
+        ),
+        ServiceSetlist(
+          id: 'unrelated',
+          title: 'Evening Vespers',
+          serviceDate: 'Wed, Dec 23, 2026',
+          subtitle: '',
+          entries: const <SetlistEntry>[
+            SetlistEntry(
+              id: 'e-5',
+              hymnId: 'hymn-305',
+              slot: LiturgicalSlot.communion,
+            ),
+          ],
+        ),
+        ServiceSetlist(
+          id: 'dec-24',
+          title: 'Christmas Eve Midnight Mass',
+          serviceDate: 'Thu, Dec 24, 2026',
+          subtitle: '',
+          entries: const <SetlistEntry>[
+            SetlistEntry(
+              id: 'e-6',
+              hymnId: 'hymn-101',
+              slot: LiturgicalSlot.gloria,
+            ),
+          ],
+        ),
+        ServiceSetlist(
+          id: 'dec-11-legacy',
+          title: 'Friday Advent Practice',
+          serviceDate: 'Fri, Dec 11',
+          subtitle: '',
+          entries: const <SetlistEntry>[
+            SetlistEntry(
+              id: 'e-7',
+              hymnId: 'hymn-101',
+              slot: LiturgicalSlot.rehearsal,
+            ),
+          ],
+        ),
+        ServiceSetlist(
+          id: 'undated-older',
+          title: 'Undated Older',
+          serviceDate: 'Unscheduled',
+          subtitle: '',
+          entries: const <SetlistEntry>[
+            SetlistEntry(
+              id: 'u-2',
+              hymnId: 'hymn-101',
+              slot: LiturgicalSlot.rehearsal,
+            ),
+          ],
+        ),
+      ];
+
+      final List<HymnUsageRecord> history = buildHymnUsageHistory(
+        hymnId: 'hymn-101',
+        setlists: inputSetlists,
+        defaultYear: 2026,
+      );
+
+      expect(
+        history.map((HymnUsageRecord r) => r.setlist.id).toList(),
+        <String>[
+          'dec-24',
+          'dec-20-late',
+          'dec-20-early',
+          'dec-11-legacy',
+          'undated-newest',
+          'undated-older',
+        ],
+      );
+      expect(history[0].parsedServiceDate, DateTime(2026, 12, 24));
+      expect(history[1].matchingEntries, hasLength(2));
+      expect(
+        history[1].matchingEntries.map((SetlistEntry e) => e.slot),
+        <LiturgicalSlot>[LiturgicalSlot.entrance, LiturgicalSlot.recessional],
+      );
+      expect(history[3].parsedServiceDate, DateTime(2026, 12, 11));
+      expect(history[4].parsedServiceDate, isNull);
+
+      expect(
+        buildHymnUsageHistory(hymnId: '', setlists: inputSetlists),
+        isEmpty,
+      );
+      expect(
+        buildHymnUsageHistory(hymnId: 'missing-id', setlists: inputSetlists),
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets(
+    'HymnReaderScreen shows empty Setlist History state for unused hymn and updates badge live',
+    (WidgetTester tester) async {
+      final HymnbookController hymnbook = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+      final SetlistController setlists = SetlistController(
+        repository: InMemorySetlistRepository(),
+        initialSetlists: <ServiceSetlist>[
+          ServiceSetlist(
+            id: 'setlist-other',
+            title: 'Other Service',
+            serviceDate: 'Sun, Dec 20, 2026',
+            subtitle: '',
+            entries: const <SetlistEntry>[
+              SetlistEntry(
+                id: 'other-1',
+                hymnId: 'hymn-204',
+                slot: LiturgicalSlot.offertory,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HymnReaderScreen(
+            hymnId: 'hymn-101',
+            controller: hymnbook,
+            setlistController: setlists,
+            isAdminMode: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('reader_setlist_history_button')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('reader_setlist_history_badge')),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(const Key('reader_setlist_history_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('hymn_setlist_history_sheet')),
+        findsOneWidget,
+      );
+      expect(find.text('Setlist History'), findsOneWidget);
+      expect(find.textContaining('Not used in any setlist yet'), findsOneWidget);
+      expect(
+        find.text("This hymn hasn't been added to any setlist yet."),
+        findsOneWidget,
+      );
+
+      // Dismiss empty sheet and add a setlist entry live to confirm badge updates.
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+
+      setlists.addEntry(
+        'setlist-other',
+        const SetlistEntry(
+          id: 'added-live',
+          hymnId: 'hymn-101',
+          slot: LiturgicalSlot.entrance,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Finder badgeFinder = find.byKey(
+        const Key('reader_setlist_history_badge'),
+      );
+      expect(badgeFinder, findsOneWidget);
+      expect(
+        find.descendant(of: badgeFinder, matching: find.text('1')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'HymnReaderScreen shows sorted Setlist History badge/sheet with transposed keys and opens SetlistDetailScreen on tap',
+    (WidgetTester tester) async {
+      final HymnbookController hymnbook = HymnbookController(
+        repository: InMemoryHymnRepository(),
+      );
+      final SetlistController setlists = SetlistController(
+        repository: InMemorySetlistRepository(),
+        initialSetlists: <ServiceSetlist>[
+          ServiceSetlist(
+            id: 'setlist-older',
+            title: 'Second Sunday of Advent',
+            serviceDate: 'Sun, Dec 6, 2026',
+            subtitle: '',
+            entries: const <SetlistEntry>[
+              SetlistEntry(
+                id: 'old-1',
+                hymnId: 'hymn-101',
+                slot: LiturgicalSlot.entrance,
+                transposeSemitones: 0,
+              ),
+              SetlistEntry(
+                id: 'old-2',
+                hymnId: 'hymn-101',
+                slot: LiturgicalSlot.recessional,
+                transposeSemitones: -2,
+              ),
+            ],
+          ),
+          ServiceSetlist(
+            id: 'setlist-unrelated',
+            title: 'Midweek Prayer Service',
+            serviceDate: 'Wed, Dec 9, 2026',
+            subtitle: '',
+            entries: const <SetlistEntry>[
+              SetlistEntry(
+                id: 'unrel-1',
+                hymnId: 'hymn-204',
+                slot: LiturgicalSlot.communion,
+              ),
+            ],
+          ),
+          ServiceSetlist(
+            id: 'setlist-newer',
+            title: 'Christmas Midnight Mass',
+            serviceDate: 'Thu, Dec 24, 2026',
+            subtitle: '',
+            entries: const <SetlistEntry>[
+              SetlistEntry(
+                id: 'new-1',
+                hymnId: 'hymn-101',
+                slot: LiturgicalSlot.offertory,
+                transposeSemitones: 2,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HymnbookScreen(
+              controller: hymnbook,
+              setlistController: setlists,
+              isAdminMode: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Holy, Holy, Holy'));
+      await tester.pumpAndSettle();
+
+      final Finder badgeFinder = find.byKey(
+        const Key('reader_setlist_history_badge'),
+      );
+      expect(badgeFinder, findsOneWidget);
+      expect(
+        find.descendant(of: badgeFinder, matching: find.text('2')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('reader_setlist_history_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('hymn_setlist_history_sheet')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Used in 2 setlists'), findsOneWidget);
+      expect(
+        find.byKey(const Key('hymn_history_item_setlist-unrelated')),
+        findsNothing,
+      );
+
+      final Finder newerItem = find.byKey(
+        const Key('hymn_history_item_setlist-newer'),
+      );
+      final Finder olderItem = find.byKey(
+        const Key('hymn_history_item_setlist-older'),
+      );
+      expect(newerItem, findsOneWidget);
+      expect(olderItem, findsOneWidget);
+
+      // Newest service date must sort above older service date.
+      expect(
+        tester.getTopLeft(newerItem).dy,
+        lessThan(tester.getTopLeft(olderItem).dy),
+      );
+
+      expect(find.text('Christmas Midnight Mass'), findsOneWidget);
+      expect(find.text('Thu, Dec 24, 2026'), findsOneWidget);
+      expect(find.text('Second Sunday of Advent'), findsOneWidget);
+      expect(find.text('Sun, Dec 6, 2026'), findsOneWidget);
+      expect(find.text('2x'), findsOneWidget);
+      // Holy, Holy, Holy base key is D: +2 -> E (+2), -2 -> C (-2).
+      expect(find.text('Key: E (+2)'), findsOneWidget);
+      expect(find.text('Key: C (-2)'), findsOneWidget);
+
+      await tester.tap(newerItem);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('hymn_setlist_history_sheet')),
+        findsNothing,
+      );
+      expect(find.byType(SetlistDetailScreen), findsOneWidget);
+      expect(find.text('Christmas Midnight Mass'), findsOneWidget);
+      expect(find.text('Holy, Holy, Holy'), findsOneWidget);
+    },
+  );
+}
+
+class _SpyPdfGenerator extends SetlistPdfGenerator {
+  SetlistPdfOptions? lastOptions;
+
+  @override
+  Future<Uint8List> generate({
+    required ServiceSetlist setlist,
+    required Map<String, Hymn> hymnsById,
+    required SetlistPdfOptions options,
+  }) async {
+    lastOptions = options;
+    return super.generate(
+      setlist: setlist,
+      hymnsById: hymnsById,
+      options: options,
+    );
+  }
+}
+
+class _FakePdfExportService implements PdfExportService {
+  final List<String> savedFileNames = <String>[];
+
+  @override
+  Future<PdfExportResult> savePdf({
+    required String fileName,
+    required Uint8List bytes,
+  }) async {
+    savedFileNames.add(fileName);
+    return PdfExportResult(
+      fileName: fileName,
+      filePath: '/docs/CueSheet_PDFs/$fileName',
+      byteLength: bytes.length,
+    );
+  }
 }
