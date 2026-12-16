@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/navigation/app_shell.dart';
 import 'core/theme/app_theme.dart';
+import 'features/hymnbook/application/hymnbook_controller.dart';
+import 'features/setlists/application/setlist_controller.dart';
 
 void main() {
   runApp(const CueSheetApp());
@@ -10,10 +12,21 @@ void main() {
 /// Root application widget wiring CueSheet's Light and Dark editorial themes.
 class CueSheetApp extends StatefulWidget {
   /// Creates the root [CueSheetApp].
-  const CueSheetApp({super.key, this.initialThemeMode = ThemeMode.light});
+  const CueSheetApp({
+    super.key,
+    this.initialThemeMode = ThemeMode.light,
+    this.hymnbookController,
+    this.setlistController,
+  });
 
   /// Initial theme mode used when the app launches.
   final ThemeMode initialThemeMode;
+
+  /// Optional injected [HymnbookController] (primarily for isolated tests).
+  final HymnbookController? hymnbookController;
+
+  /// Optional injected [SetlistController] (primarily for isolated tests).
+  final SetlistController? setlistController;
 
   @override
   State<CueSheetApp> createState() => _CueSheetAppState();
@@ -40,7 +53,12 @@ class _CueSheetAppState extends State<CueSheetApp> {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: _themeMode,
-      home: AppShell(isDarkMode: isDarkMode, onToggleTheme: _toggleTheme),
+      home: AppShell(
+        isDarkMode: isDarkMode,
+        onToggleTheme: _toggleTheme,
+        hymnbookController: widget.hymnbookController,
+        setlistController: widget.setlistController,
+      ),
     );
   }
 }

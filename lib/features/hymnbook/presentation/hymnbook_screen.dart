@@ -362,7 +362,9 @@ class _HymnbookScreenState extends State<HymnbookScreen> {
               ),
               const SizedBox(height: 6),
             Expanded(
-              child: results.isEmpty
+              child: widget.controller.isInitialLoading && results.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : results.isEmpty
                   ? _EmptyHymnbookState(
                       colorScheme: colorScheme,
                       textTheme: textTheme,
@@ -677,7 +679,7 @@ class _HymnIndexRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${hymn.displayReference.isNotEmpty ? '${hymn.displayReference} · ' : ''}${hymn.category.label}${hymn.hasBeats ? ' · Beat ${hymn.beats}' : ''} · ${hymn.tempoBpm} BPM',
+                      '${hymn.displayReference.isNotEmpty ? '${hymn.displayReference} · ' : ''}${hymn.category.label}${hymn.hasBeats ? ' · Beat ${hymn.beats}' : ''}${hymn.tempoBpm > 0 ? ' · ${hymn.tempoBpm} BPM' : ''}',
                       style: textTheme.bodySmall,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -716,23 +718,25 @@ class _HymnIndexRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: colorScheme.secondaryContainer,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  'Chord ${hymn.musicalKey}',
-                  style: AppTypography.chordStyle(
-                    colorScheme.onSecondaryContainer,
+              if (hymn.musicalKey.trim().isNotEmpty) ...<Widget>[
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'Chord ${hymn.musicalKey}',
+                    style: AppTypography.chordStyle(
+                      colorScheme.onSecondaryContainer,
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ),

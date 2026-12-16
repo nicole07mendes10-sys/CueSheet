@@ -412,7 +412,9 @@ class SetlistPdfGenerator {
       if (hymn.hasBeats) {
         cueParts.add('Beat ${sanitizePdfText(hymn.beats)}');
       }
-      cueParts.add('${hymn.tempoBpm} BPM');
+      if (hymn.tempoBpm > 0) {
+        cueParts.add('${hymn.tempoBpm} BPM');
+      }
       if (hymn.counts.trim().isNotEmpty) {
         cueParts.add(sanitizePdfText(hymn.counts.trim()));
       }

@@ -231,29 +231,40 @@ class _SetlistEntryPickerSheetState extends State<SetlistEntryPickerSheet> {
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                         Text(
-                                          '${hymn.hasBeats ? 'Beat ${hymn.beats} · ' : ''}${hymn.tempoBpm} BPM · ${hymn.counts}',
+                                          <String>[
+                                            if (hymn.hasBeats)
+                                              'Beat ${hymn.beats}',
+                                            if (hymn.tempoBpm > 0)
+                                              '${hymn.tempoBpm} BPM',
+                                            if (hymn.counts.trim().isNotEmpty)
+                                              hymn.counts.trim(),
+                                          ].join(' · '),
                                           style: textTheme.bodySmall,
                                         ),
                                       ],
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: colorScheme.secondaryContainer,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      'Chord ${hymn.musicalKey}',
-                                      style: AppTypography.chordStyle(
-                                        colorScheme.onSecondaryContainer,
+                                  if (hymn.musicalKey.trim().isNotEmpty) ...<Widget>[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colorScheme.secondaryContainer,
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'Chord ${hymn.musicalKey}',
+                                        style: AppTypography.chordStyle(
+                                          colorScheme.onSecondaryContainer,
+                                        ),
                                       ),
                                     ),
-                                  ),
+                                  ],
                                   const SizedBox(width: 6),
                                   Icon(
                                     Icons.add_circle_outline,

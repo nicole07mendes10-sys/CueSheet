@@ -1,6 +1,6 @@
-import '../domain/setlist.dart';
+import 'package:cuesheet/features/setlists/domain/setlist.dart';
 
-/// Offline seed setlists referencing hymn IDs from `sample_hymns.dart`.
+/// Deterministic in-memory test fixture setlists referencing [sampleHymns] IDs.
 final List<ServiceSetlist> sampleSetlists = List<ServiceSetlist>.unmodifiable(
   <ServiceSetlist>[
     ServiceSetlist(

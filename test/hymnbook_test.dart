@@ -15,14 +15,15 @@ import 'package:cuesheet/features/hymnbook/data/hymn_audio_service.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_ocr_service.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_repository.dart';
 import 'package:cuesheet/features/hymnbook/data/reader_preferences_repository.dart';
-import 'package:cuesheet/features/hymnbook/data/sample_hymns.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn_ocr_result.dart';
 import 'package:cuesheet/features/hymnbook/presentation/chord_editor_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_editor_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_reader_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymnbook_screen.dart';
-import 'package:cuesheet/main.dart';
+
+import 'fixtures/sample_hymns.dart';
+import 'fixtures/test_app_harness.dart';
 
 void main() {
   setUpAll(() {
@@ -32,7 +33,7 @@ void main() {
   testWidgets('Search filters hymns by title, number, and lyrics', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const CueSheetApp());
+    await tester.pumpWidget(const SeededCueSheetTestApp());
     await tester.pumpAndSettle();
 
     final Finder searchField = find.byKey(const Key('hymnbook_search_field'));
@@ -60,7 +61,7 @@ void main() {
   testWidgets('Unified Filter button filters by Proper and clears cleanly', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const CueSheetApp());
+    await tester.pumpWidget(const SeededCueSheetTestApp());
     await tester.pumpAndSettle();
 
     expect(find.widgetWithText(OutlinedButton, 'Filter'), findsOneWidget);
@@ -90,7 +91,7 @@ void main() {
   testWidgets(
     'Tapping a hymn opens HymnReaderScreen with Tempo/Beats/Counts and toggles chords',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpWidget(const SeededCueSheetTestApp());
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Be Thou My Vision'));
@@ -146,7 +147,7 @@ void main() {
   testWidgets(
     'Admin Mode can manually add a hymn and see it immediately in the list',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpWidget(const SeededCueSheetTestApp());
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('admin_mode_toggle')));
@@ -217,7 +218,7 @@ void main() {
   testWidgets(
     'Admin Mode can edit Tempo, Beats, Counts, and Chords on an existing hymn',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpWidget(const SeededCueSheetTestApp());
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('admin_mode_toggle')));
@@ -270,9 +271,7 @@ void main() {
   testWidgets(
     'Admin Mode enforces max 5 reference audio clips per hymn',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
       final _TestAudioPickerService fakePicker = _TestAudioPickerService();
 
       await tester.pumpWidget(
@@ -351,7 +350,7 @@ void main() {
   testWidgets(
     'Search field dismisses focus on tap-outside and search submission',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpWidget(const SeededCueSheetTestApp());
       await tester.pumpAndSettle();
 
       final Finder searchField = find.byKey(const Key('hymnbook_search_field'));
@@ -391,7 +390,7 @@ void main() {
   testWidgets(
     'HymnEditorScreen uses onDrag dismissal and unfocuses on tap outside',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpWidget(const SeededCueSheetTestApp());
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('admin_mode_toggle')));
@@ -422,7 +421,7 @@ void main() {
   );
 
   test('HymnbookController enforces max 5 audio tracks and stripInlineChords', () {
-    final HymnbookController controller = HymnbookController();
+    final HymnbookController controller = createSampleHymnbookController();
     final Hymn target = controller.findById('hymn-102')!;
     expect(target.audioTracks, isEmpty);
 
@@ -895,9 +894,7 @@ I have already come
   testWidgets(
     'Number field accepts numeric & alphanumeric codes and saves cleanly',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -965,9 +962,7 @@ I have already come
   testWidgets(
     'Saving with missing Hymn Title scrolls to error and displays validation SnackBar',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
       final _FakeHymnOcrService fakeOcr = _FakeHymnOcrService()
         ..nextResult = const HymnOcrResult.success(
           rawText: 'Praise the Lord all nations',
@@ -1188,8 +1183,13 @@ Prone to wander, Lord I feel it.
         repository: repo,
       );
       await controller.load();
+      controller.addHymn(
+        sampleHymns
+            .firstWhere((Hymn h) => h.id == 'hymn-104')
+            .copyWith(id: 'hymn-custom-104'),
+      );
 
-      final Hymn original = controller.findById('hymn-104')!;
+      final Hymn original = controller.findById('hymn-custom-104')!;
       final ChordDocument doc = parseChordDocument(
         formatHymnVerses(original.verses),
       );
@@ -1214,7 +1214,7 @@ Prone to wander, Lord I feel it.
       );
       await reloaded.load();
 
-      final Hymn persisted = reloaded.findById('hymn-104')!;
+      final Hymn persisted = reloaded.findById('hymn-custom-104')!;
       expect(
         persisted.verses.first.lines.first,
         '[G]Be Thou my [D7]Vision, O [Em7]Lord of my [Cmaj9]heart;',
@@ -1230,9 +1230,7 @@ Prone to wander, Lord I feel it.
   testWidgets(
     'Admin uses interactive Edit Chords dropdown flow on a default hymn and sees updated chord in HymnReaderScreen',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -1384,9 +1382,7 @@ Prone to wander, Lord I feel it.
   testWidgets(
     'HymnReaderScreen live-transposes chords up, down, and resets non-destructively',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -1470,9 +1466,7 @@ Prone to wander, Lord I feel it.
   testWidgets(
     'ChordEditorScreen permanent transpose updates Quick Picks, lyrics, and Musical Key in HymnEditorScreen',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -1579,9 +1573,7 @@ Prone to wander, Lord I feel it.
     (WidgetTester tester) async {
       final InMemoryCountOptionsRepository countRepo =
           InMemoryCountOptionsRepository();
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       // 1. Create a hymn with ONLY Page No. (no Hymn No., no Beats) + custom Count '12/8'.
       await tester.pumpWidget(
@@ -1681,9 +1673,7 @@ Prone to wander, Lord I feel it.
   testWidgets(
     'Beats and Tempo use single numeric hints and preserve leading zeros like 077',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -1741,9 +1731,7 @@ Prone to wander, Lord I feel it.
   testWidgets(
     'Admin mode starts with Chords and Transpose visible and hides both when switched to Lyrics or User mode',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -1814,8 +1802,8 @@ Prone to wander, Lord I feel it.
       expect(decodedUser.hasBeats, isFalse);
       expect(decodedUser.counts, '4/4');
 
-      // 2. LocalJsonHymnRepository migrates built-in sample hymns with legacy `4/4`
-      // to their numeric beat & pageNumber defaults, while keeping user hymns `''`.
+      // 2. LocalJsonHymnRepository strips legacy sample hymns while migrating
+      // non-numeric `beats` cleanly on bundled seed and custom user hymns.
       final Directory tempDir = await Directory.systemTemp.createTemp(
         'cuesheet_legacy_beats_',
       );
@@ -1825,12 +1813,22 @@ Prone to wander, Lord I feel it.
         }
       });
 
-      final Map<String, Object?> legacyBuiltinJson = Map<String, Object?>.of(
+      final Map<String, Object?> legacySampleJson = Map<String, Object?>.of(
         sampleHymns.first.toJson(),
       )
         ..remove('pageNumber')
         ..['beats'] = '4/4'
         ..['counts'] = '4-beat count-in';
+
+      final Map<String, Object?> legacyBookHymnJson = <String, Object?>{
+        ...legacyUserJson,
+        'id': 'book_58',
+        'number': 58,
+        'pageNumber': '36',
+        'title': 'People of God',
+        'beats': '4/4',
+        'counts': '4-beat count-in',
+      };
 
       final Map<String, Object?> legacyUserCustomCounts = <String, Object?>{
         ...legacyUserJson,
@@ -1842,7 +1840,8 @@ Prone to wander, Lord I feel it.
       final File jsonFile = File('${tempDir.path}/cuesheet_hymns.json');
       await jsonFile.writeAsString(
         jsonEncode(<Map<String, Object?>>[
-          legacyBuiltinJson,
+          legacySampleJson,
+          legacyBookHymnJson,
           legacyUserCustomCounts,
         ]),
       );
@@ -1851,23 +1850,26 @@ Prone to wander, Lord I feel it.
         directoryProvider: () async => tempDir,
       );
       final List<Hymn> loaded = await repo.loadAll();
-      final Hymn migratedBuiltin = loaded.firstWhere(
-        (Hymn h) => h.id == 'hymn-101',
+      expect(loaded.any((Hymn h) => h.id == 'hymn-101'), isFalse);
+      final Hymn migratedBook = loaded.firstWhere(
+        (Hymn h) => h.id == 'book_58',
       );
       final Hymn migratedUser = loaded.firstWhere(
         (Hymn h) => h.id == 'hymn-user-2',
       );
 
-      expect(migratedBuiltin.beats, '045');
-      expect(migratedBuiltin.pageNumber, '14');
-      expect(migratedBuiltin.counts, '4/4');
+      expect(migratedBook.beats, '');
+      expect(migratedBook.counts, '4/4');
       expect(migratedUser.beats, '');
       expect(migratedUser.counts, '6 Count');
 
-      // Intentionally clearing beats (`''`) on a built-in hymn stays `''` on reload.
-      await repo.saveAll(<Hymn>[migratedBuiltin.copyWith(beats: '')]);
+      // Intentionally clearing beats (`''`) on a custom hymn stays `''` on reload.
+      await repo.saveAll(<Hymn>[migratedUser.copyWith(beats: '')]);
       final List<Hymn> reloadedAfterClear = await repo.loadAll();
-      expect(reloadedAfterClear.first.beats, '');
+      final Hymn reloadedUser = reloadedAfterClear.firstWhere(
+        (Hymn h) => h.id == 'hymn-user-2',
+      );
+      expect(reloadedUser.beats, '');
     },
   );
 
@@ -1961,9 +1963,7 @@ Prone to wander, Lord I feel it.
   testWidgets(
     'Hymn No. and Page No. hints are single values with no commas and reject comma input',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -2103,9 +2103,7 @@ Let's stop all the fight
   testWidgets(
     'HymnEditorScreen auto-fills Hymn No., Page No., Title, Author/Tune, and Lyrics after OCR scan',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
       final _FakeHymnOcrService fakeOcr = _FakeHymnOcrService()
         ..nextResult = const OcrRecognitionResult.success(
           rawText: '26. SO THIS IS CHRISTMAS\nWar is over if you want it (2)\n304',
@@ -2337,9 +2335,7 @@ For yellow and red ones
   testWidgets(
     'Scan Next Page appends page 2 lyrics cleanly without overwriting page 1 metadata',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
       final _FakeHymnOcrService fakeOcr = _FakeHymnOcrService();
 
       await tester.pumpWidget(
@@ -2499,7 +2495,7 @@ For yellow and red ones
   testWidgets(
     'Unified Filter sheet supports Propers only, Occasions only, common intersection, and Clear/Reset',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpWidget(const SeededCueSheetTestApp());
       await tester.pumpAndSettle();
 
       // 1. Open Filter sheet -> verify both sections (Propers & Occasions).
@@ -2628,7 +2624,7 @@ For yellow and red ones
       );
       await controller.load();
 
-      final Hymn original = controller.findById('hymn-104')!;
+      final Hymn original = controller.findById('book_58')!;
       controller.updateHymn(
         original.copyWith(
           category: HymnCategory.glory,
@@ -2643,7 +2639,7 @@ For yellow and red ones
         ),
       );
       await reloaded.load();
-      final Hymn persisted = reloaded.findById('hymn-104')!;
+      final Hymn persisted = reloaded.findById('book_58')!;
       expect(persisted.category, HymnCategory.glory);
       expect(persisted.occasions, const <String>['Lent', 'Easter']);
     },
@@ -2652,9 +2648,7 @@ For yellow and red ones
   testWidgets(
     'Long-press quick classify requires Admin mode and updates Proper and Occasions live',
     (WidgetTester tester) async {
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       bool isAdmin = false;
       StateSetter? outerSetState;
@@ -2745,7 +2739,7 @@ For yellow and red ones
   testWidgets('HymnEditorScreen uses Proper label and saves new Occasion tags', (
     WidgetTester tester,
   ) async {
-    final HymnbookController controller = HymnbookController();
+    final HymnbookController controller = createSampleHymnbookController();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -2850,9 +2844,7 @@ For yellow and red ones
     'HymnReaderScreen enables wakelock on open, toggles it, and always disables on dispose',
     (WidgetTester tester) async {
       final _FakeScreenWakeService fakeWake = _FakeScreenWakeService();
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -2922,9 +2914,7 @@ For yellow and red ones
     (WidgetTester tester) async {
       final InMemoryReaderPreferencesRepository prefsRepo =
           InMemoryReaderPreferencesRepository();
-      final HymnbookController controller = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController controller = createSampleHymnbookController();
 
       await tester.pumpWidget(
         MaterialApp(

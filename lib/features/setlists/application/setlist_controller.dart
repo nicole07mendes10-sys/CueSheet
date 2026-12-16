@@ -1,18 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../data/sample_setlists.dart';
 import '../data/setlist_repository.dart';
 import '../domain/setlist.dart';
 
 /// Strictly typed live state controller managing CueSheet's Mass and rehearsal
 /// setlists, backed by [SetlistRepository].
 class SetlistController extends ChangeNotifier {
-  /// Creates a [SetlistController] seeded with [initialSetlists] (or [sampleSetlists])
+  /// Creates a [SetlistController] seeded with optional [initialSetlists]
   /// and persisting changes through [repository].
   SetlistController({
     List<ServiceSetlist>? initialSetlists,
     SetlistRepository? repository,
-  }) : _setlists = List<ServiceSetlist>.of(initialSetlists ?? sampleSetlists),
+  }) : _setlists = List<ServiceSetlist>.of(
+         initialSetlists ?? const <ServiceSetlist>[],
+       ),
        _repository = repository ?? LocalJsonSetlistRepository();
 
   final List<ServiceSetlist> _setlists;

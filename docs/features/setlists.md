@@ -34,7 +34,6 @@ The Setlists feature organizes hymns into ordered liturgical and rehearsal lineu
 - `lib/features/setlists/domain/hymn_usage_history.dart`
 - `lib/features/setlists/domain/setlist.dart`
 - `lib/features/setlists/domain/setlist_pdf_generator.dart`
-- `lib/features/setlists/data/sample_setlists.dart`
 - `lib/features/setlists/data/setlist_repository.dart`
 - `lib/features/setlists/application/setlist_controller.dart`
 - `lib/features/setlists/presentation/setlists_screen.dart`
@@ -50,8 +49,7 @@ The Setlists feature organizes hymns into ordered liturgical and rehearsal lineu
 - **`LiturgicalSlot`** (`enum`): `entrance`, `penitential`, `gloria`, `psalm`, `offertory`, `communion`, `recessional`, `rehearsal`.
 - **`SetlistEntry`** (`@immutable final class`): Holds `id`, `hymnId`, `slot` (`LiturgicalSlot`), optional `choirNote` (`String?`), and `transposeSemitones` (`-6..6`, defaulting safely to `0` for backward-compatible JSON). Also pairs with `resolveEffectiveKeyLabel(Hymn, int)` for formatted key pills (`C (-2)`, `F#m (+2)`, `+2 st`).
 - **`ServiceSetlist`** (`@immutable final class`): Holds `id`, `title`, `serviceDate`, `subtitle`, and unmodifiable `entries` (`List<SetlistEntry>`).
-- **`sampleSetlists`**: Offline seed setlists (`Sunday 9:00 AM Mass` and `Friday Evening Rehearsal`) referencing `sampleHymns`.
-- **`SetlistController`** (`ChangeNotifier`): Owned by `_AppShellState` alongside `HymnbookController`; loads and persists setlists offline via `SetlistRepository` (`LocalJsonSetlistRepository` -> `cuesheet_setlists.json`, falling back to `sampleSetlists` on first launch or corruption) and exposes `load`, `createSetlist`, `deleteSetlist`, `addEntry`, `removeEntry`, `reorderEntry`, `updateEntryTranspose`, and `findById`.
+- **`SetlistController`** (`ChangeNotifier`): Owned by `_AppShellState` alongside `HymnbookController`; starts empty on fresh installs (never seeding hardcoded placeholder setlists), loads and persists user setlists offline via `SetlistRepository` (`LocalJsonSetlistRepository` -> `cuesheet_setlists.json`, running `cleanLegacySampleSetlists` on load to remove uncustomized legacy default setlists and strip stale `legacySampleHymnIds` entry references while strictly preserving all user-created setlists), and exposes `load`, `createSetlist`, `deleteSetlist`, `addEntry`, `removeEntry`, `reorderEntry`, `updateEntryTranspose`, and `findById`.
 - **`PdfPreviewActionService` / `PrintingPdfPreviewActionService` & `SetlistPdfPreviewScreen`**: Abstracts `Printing.sharePdf` (Forward) and `Printing.layoutPdf` (Print) behind an injectable interface, catches `MissingPluginException` / `PlatformException` safely with `SnackBar` feedback, and displays a warm-themed A4 `PdfPreview` inside the app.
 - **`HymnUsageRecord` / `buildHymnUsageHistory` / `parseSetlistServiceDate`**: Pure Dart history resolver grouping matching `SetlistEntry` slots per setlist, parsing standard (`Sun, Dec 20, 2026`), legacy (`Sun, Dec 13`), and ISO dates without external packages, and sorting newest service dates first (falling back to setlist list order for equal/unparseable dates).
 

@@ -503,7 +503,14 @@ class _SetlistEntryRow extends StatelessWidget {
                     if (hymn != null) ...<Widget>[
                       const SizedBox(height: 2),
                       Text(
-                        '${hymn!.hasBeats ? 'Beat ${hymn!.beats} · ' : ''}${hymn!.tempoBpm} BPM · ${hymn!.counts} · Chord ${hymn!.musicalKey}',
+                        <String>[
+                          if (hymn!.hasBeats) 'Beat ${hymn!.beats}',
+                          if (hymn!.tempoBpm > 0) '${hymn!.tempoBpm} BPM',
+                          if (hymn!.counts.trim().isNotEmpty)
+                            hymn!.counts.trim(),
+                          if (hymn!.musicalKey.trim().isNotEmpty)
+                            'Chord ${hymn!.musicalKey.trim()}',
+                        ].join(' · '),
                         style: textTheme.bodySmall,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

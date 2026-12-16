@@ -7,13 +7,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cuesheet/features/hymnbook/application/hymnbook_controller.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_audio_service.dart';
 import 'package:cuesheet/features/hymnbook/data/hymn_repository.dart';
-import 'package:cuesheet/features/hymnbook/data/sample_hymns.dart';
+import 'package:cuesheet/features/hymnbook/data/hymnbook_seed_loader.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_reader_screen.dart';
 import 'package:cuesheet/features/setlists/application/setlist_controller.dart';
-import 'package:cuesheet/features/setlists/data/sample_setlists.dart';
 import 'package:cuesheet/features/setlists/data/setlist_repository.dart';
 import 'package:cuesheet/features/setlists/domain/setlist.dart';
+
+import 'fixtures/sample_hymns.dart';
+import 'fixtures/sample_setlists.dart';
+import 'fixtures/test_app_harness.dart';
 
 void main() {
   setUpAll(() {
@@ -167,7 +170,15 @@ void main() {
           ),
         );
         await corruptedHymns.load();
-        expect(corruptedHymns.hymns.length, sampleHymns.length);
+        final List<Hymn> bundledSeeds =
+            await const AssetHymnbookSeedLoader().loadSeedHymns();
+        expect(corruptedHymns.hymns.length, bundledSeeds.length);
+        for (final String legacyId in legacySampleHymnIds) {
+          expect(corruptedHymns.findById(legacyId), isNull);
+        }
+        if (bundledSeeds.isNotEmpty) {
+          expect(corruptedHymns.findById(bundledSeeds.first.id), isNotNull);
+        }
 
         final SetlistController corruptedSetlists = SetlistController(
           repository: LocalJsonSetlistRepository(
@@ -175,7 +186,7 @@ void main() {
           ),
         );
         await corruptedSetlists.load();
-        expect(corruptedSetlists.setlists.length, sampleSetlists.length);
+        expect(corruptedSetlists.setlists, isEmpty);
       },
     );
   });
@@ -252,7 +263,8 @@ void main() {
         expect(await File(resolvedPickedPath).exists(), isTrue);
 
         final HymnbookController controller = HymnbookController(
-          repository: InMemoryHymnRepository(),
+          initialHymns: sampleHymns,
+          repository: InMemoryHymnRepository(initialHymns: sampleHymns),
           onDeleteLocalAudioFile: validPicker.deleteLocalAudioFile,
         );
         const String trackId = 'track-disk-test';
@@ -368,9 +380,7 @@ void main() {
     testWidgets(
       'Admin chooses This Device Only vs Everyone in Choir, sees storage & badges, enforces 5 limit, and plays/pauses',
       (WidgetTester tester) async {
-        final HymnbookController controller = HymnbookController(
-          repository: InMemoryHymnRepository(),
-        );
+        final HymnbookController controller = createSampleHymnbookController();
         final _FakeHymnAudioPickerService fakePicker =
             _FakeHymnAudioPickerService();
         final _FakeHymnAudioPlayerService fakePlayer =
@@ -532,9 +542,7 @@ void main() {
     testWidgets(
       'Tapping play on a sample placeholder track shows a gentle notice instead of crashing',
       (WidgetTester tester) async {
-        final HymnbookController controller = HymnbookController(
-          repository: InMemoryHymnRepository(),
-        );
+        final HymnbookController controller = createSampleHymnbookController();
         final _FakeHymnAudioPlayerService fakePlayer =
             _FakeHymnAudioPlayerService();
         addTearDown(fakePlayer.dispose);

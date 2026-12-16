@@ -16,6 +16,8 @@ class AppShell extends StatefulWidget {
     required this.isDarkMode,
     required this.onToggleTheme,
     this.initialAdminMode = false,
+    this.hymnbookController,
+    this.setlistController,
   });
 
   /// Whether dark theme is currently active.
@@ -27,13 +29,23 @@ class AppShell extends StatefulWidget {
   /// Initial Admin Mode state (defaults to member read-only view).
   final bool initialAdminMode;
 
+  /// Optional injected [HymnbookController] (primarily for isolated tests).
+  final HymnbookController? hymnbookController;
+
+  /// Optional injected [SetlistController] (primarily for isolated tests).
+  final SetlistController? setlistController;
+
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
 class _AppShellState extends State<AppShell> {
-  final HymnbookController _hymnbookController = HymnbookController();
-  final SetlistController _setlistController = SetlistController();
+  late final bool _ownsHymnbookController = widget.hymnbookController == null;
+  late final bool _ownsSetlistController = widget.setlistController == null;
+  late final HymnbookController _hymnbookController =
+      widget.hymnbookController ?? HymnbookController();
+  late final SetlistController _setlistController =
+      widget.setlistController ?? SetlistController();
   int _selectedIndex = 0;
   late bool _isAdminMode = widget.initialAdminMode;
 
@@ -45,14 +57,22 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    unawaited(_hymnbookController.load());
-    unawaited(_setlistController.load());
+    if (_ownsHymnbookController) {
+      unawaited(_hymnbookController.load());
+    }
+    if (_ownsSetlistController) {
+      unawaited(_setlistController.load());
+    }
   }
 
   @override
   void dispose() {
-    _hymnbookController.dispose();
-    _setlistController.dispose();
+    if (_ownsHymnbookController) {
+      _hymnbookController.dispose();
+    }
+    if (_ownsSetlistController) {
+      _setlistController.dispose();
+    }
     super.dispose();
   }
 

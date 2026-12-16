@@ -1315,10 +1315,11 @@ class _HymnHeaderCard extends StatelessWidget {
               runSpacing: 6,
               children: <Widget>[
                 if (hymn.hasBeats) _MetaPill(label: 'Beat ${hymn.beats}'),
-                _MetaPill(label: '${hymn.tempoBpm} BPM'),
+                if (hymn.tempoBpm > 0) _MetaPill(label: '${hymn.tempoBpm} BPM'),
                 if (hymn.counts.trim().isNotEmpty)
                   _MetaPill(label: hymn.counts),
-                _MetaPill(label: 'Chord $activeMusicalKey', highlight: true),
+                if (activeMusicalKey.trim().isNotEmpty)
+                  _MetaPill(label: 'Chord $activeMusicalKey', highlight: true),
               ],
             ),
           ],
@@ -1405,7 +1406,11 @@ class _TransposeControlBar extends StatelessWidget {
                   ),
                 ),
                 child: Text(
-                  'Key: $activeKey$offsetLabel',
+                  activeKey.trim().isNotEmpty
+                      ? 'Key: $activeKey$offsetLabel'
+                      : (semitones == 0
+                            ? 'Key: Not set'
+                            : 'Key: ${semitones > 0 ? '+$semitones' : '$semitones'} st'),
                   style: AppTypography.chordStyle(
                     semitones == 0
                         ? colorScheme.onSurface

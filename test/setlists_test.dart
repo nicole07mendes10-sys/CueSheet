@@ -9,13 +9,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cuesheet/core/services/pdf_export_service.dart';
 import 'package:cuesheet/core/services/pdf_preview_action_service.dart';
 import 'package:cuesheet/features/hymnbook/application/hymnbook_controller.dart';
-import 'package:cuesheet/features/hymnbook/data/hymn_repository.dart';
-import 'package:cuesheet/features/hymnbook/data/sample_hymns.dart';
 import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_reader_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymnbook_screen.dart';
 import 'package:cuesheet/features/setlists/application/setlist_controller.dart';
-import 'package:cuesheet/features/setlists/data/sample_setlists.dart';
 import 'package:cuesheet/features/setlists/data/setlist_repository.dart';
 import 'package:cuesheet/features/setlists/domain/hymn_usage_history.dart';
 import 'package:cuesheet/features/setlists/domain/setlist.dart';
@@ -24,7 +21,10 @@ import 'package:cuesheet/features/setlists/presentation/setlist_detail_screen.da
 import 'package:cuesheet/features/setlists/presentation/setlist_pdf_preview_screen.dart';
 import 'package:cuesheet/features/setlists/presentation/setlists_screen.dart';
 import 'package:cuesheet/features/setlists/presentation/widgets/setlist_entry_picker_sheet.dart';
-import 'package:cuesheet/main.dart';
+
+import 'fixtures/sample_hymns.dart';
+import 'fixtures/sample_setlists.dart';
+import 'fixtures/test_app_harness.dart';
 
 void main() {
   setUpAll(() {
@@ -34,7 +34,7 @@ void main() {
   testWidgets('Setlists tab displays sample setlists in read-only Member mode', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const CueSheetApp());
+    await tester.pumpWidget(const SeededCueSheetTestApp());
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Setlists'));
@@ -66,7 +66,7 @@ void main() {
   testWidgets(
     'Admin Mode can create a setlist, add a hymn via picker, and delete a setlist',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpWidget(const SeededCueSheetTestApp());
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('admin_mode_toggle')));
@@ -168,7 +168,7 @@ void main() {
   testWidgets(
     'Admin can add a hymn to a setlist directly from HymnReaderScreen',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpWidget(const SeededCueSheetTestApp());
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('admin_mode_toggle')));
@@ -226,7 +226,7 @@ void main() {
   testWidgets(
     'Choir member can step Next and Previous through a setlist in HymnReaderScreen',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpWidget(const SeededCueSheetTestApp());
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Setlists'));
@@ -269,8 +269,8 @@ void main() {
   testWidgets(
     'Editing a hymn in Hymnbook updates its metadata live in SetlistDetailScreen',
     (WidgetTester tester) async {
-      final HymnbookController hymnbook = HymnbookController();
-      final SetlistController setlists = SetlistController();
+      final HymnbookController hymnbook = createSampleHymnbookController();
+      final SetlistController setlists = createSampleSetlistController();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -304,7 +304,7 @@ void main() {
   );
 
   test('SetlistController supports create, add, reorder, remove, and delete', () {
-    final SetlistController controller = SetlistController();
+    final SetlistController controller = createSampleSetlistController();
     expect(controller.setlists.length, 2);
 
     final ServiceSetlist created = controller.createSetlist(
@@ -386,14 +386,35 @@ void main() {
         ),
       );
       await controller1.load();
+      final ServiceSetlist created = controller1.createSetlist(
+        title: 'Sunday Vigil Mass',
+        serviceDate: 'Sun, Dec 20, 2026',
+        subtitle: '',
+      );
+      controller1.addEntry(
+        created.id,
+        const SetlistEntry(
+          id: 'entry-sun-1',
+          hymnId: 'book_58',
+          slot: LiturgicalSlot.entrance,
+        ),
+      );
+      controller1.addEntry(
+        created.id,
+        const SetlistEntry(
+          id: 'entry-sun-2',
+          hymnId: 'book_59',
+          slot: LiturgicalSlot.offertory,
+        ),
+      );
 
       await controller1.updateEntryTranspose(
-        'setlist-sunday-mass',
+        created.id,
         'entry-sun-1',
         -2,
       );
       // Reordering entries must preserve saved transposeSemitones on each entry.
-      controller1.reorderEntry('setlist-sunday-mass', 0, 1);
+      controller1.reorderEntry(created.id, 0, 1);
       await controller1.flush();
 
       final SetlistController controller2 = SetlistController(
@@ -403,9 +424,7 @@ void main() {
       );
       await controller2.load();
 
-      final ServiceSetlist reloaded = controller2.findById(
-        'setlist-sunday-mass',
-      )!;
+      final ServiceSetlist reloaded = controller2.findById(created.id)!;
       expect(reloaded.entries[1].id, 'entry-sun-1');
       expect(reloaded.entries[1].transposeSemitones, -2);
       expect(reloaded.entries[0].transposeSemitones, 0);
@@ -432,9 +451,7 @@ void main() {
   testWidgets(
     'Per-setlist saved key opens transposed, updates on Save Key, leaves Hymnbook at 0, and stays independent per setlist',
     (WidgetTester tester) async {
-      final HymnbookController hymnbook = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController hymnbook = createSampleHymnbookController();
       final SetlistController setlists = SetlistController(
         repository: InMemorySetlistRepository(),
         initialSetlists: <ServiceSetlist>[
@@ -698,9 +715,7 @@ void main() {
   testWidgets(
     'Member and Admin modes can download Setlist PDF, preview in-app, Forward, and Print',
     (WidgetTester tester) async {
-      final HymnbookController hymnbook = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController hymnbook = createSampleHymnbookController();
       final SetlistController setlists = SetlistController(
         repository: InMemorySetlistRepository(),
         initialSetlists: <ServiceSetlist>[
@@ -1056,9 +1071,7 @@ void main() {
   testWidgets(
     'HymnReaderScreen shows empty Setlist History state for unused hymn and updates badge live',
     (WidgetTester tester) async {
-      final HymnbookController hymnbook = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController hymnbook = createSampleHymnbookController();
       final SetlistController setlists = SetlistController(
         repository: InMemorySetlistRepository(),
         initialSetlists: <ServiceSetlist>[
@@ -1141,9 +1154,7 @@ void main() {
   testWidgets(
     'HymnReaderScreen shows sorted Setlist History badge/sheet with transposed keys and opens SetlistDetailScreen on tap',
     (WidgetTester tester) async {
-      final HymnbookController hymnbook = HymnbookController(
-        repository: InMemoryHymnRepository(),
-      );
+      final HymnbookController hymnbook = createSampleHymnbookController();
       final SetlistController setlists = SetlistController(
         repository: InMemorySetlistRepository(),
         initialSetlists: <ServiceSetlist>[

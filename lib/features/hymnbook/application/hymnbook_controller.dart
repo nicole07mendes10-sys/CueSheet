@@ -5,19 +5,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/hymn_audio_service.dart';
 import '../data/hymn_repository.dart';
-import '../data/sample_hymns.dart';
 import '../domain/hymn.dart';
 
 /// Strictly typed live state controller for CueSheet's hymn catalog and
 /// per-hymn reference audio slots, backed by [HymnRepository].
 class HymnbookController extends ChangeNotifier {
-  /// Creates a [HymnbookController] seeded with [initialHymns] (or [sampleHymns])
+  /// Creates a [HymnbookController] seeded with optional [initialHymns]
   /// and persisting changes through [repository].
   HymnbookController({
     List<Hymn>? initialHymns,
     HymnRepository? repository,
     Future<void> Function(String localFilePath)? onDeleteLocalAudioFile,
-  }) : _hymns = List<Hymn>.of(initialHymns ?? sampleHymns),
+  }) : _hymns = List<Hymn>.of(initialHymns ?? const <Hymn>[]),
        _repository = repository ?? LocalJsonHymnRepository(),
        _onDeleteLocalAudioFile =
            onDeleteLocalAudioFile ?? _defaultDeleteLocalFile {
@@ -28,20 +27,29 @@ class HymnbookController extends ChangeNotifier {
   final HymnRepository _repository;
   final Future<void> Function(String localFilePath) _onDeleteLocalAudioFile;
   Future<void> _pendingSave = Future<void>.value();
+  bool _isLoading = false;
 
   /// Unmodifiable list of hymns ordered by hymn number.
   List<Hymn> get hymns => List<Hymn>.unmodifiable(_hymns);
+
+  /// Whether the initial empty catalog is currently loading from persistence/seeds.
+  bool get isInitialLoading => _isLoading && _hymns.isEmpty;
 
   /// Waits for any in-flight persistence write to finish (useful in tests).
   Future<void> flush() => _pendingSave;
 
   /// Loads persisted hymns from [_repository] and notifies listeners.
   Future<void> load() async {
-    final List<Hymn> loaded = await _repository.loadAll();
-    _hymns
-      ..clear()
-      ..addAll(loaded);
-    _sortByNumber();
+    _isLoading = true;
+    try {
+      final List<Hymn> loaded = await _repository.loadAll();
+      _hymns
+        ..clear()
+        ..addAll(loaded);
+      _sortByNumber();
+    } finally {
+      _isLoading = false;
+    }
     notifyListeners();
   }
 

@@ -2,7 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:cuesheet/main.dart';
+import 'fixtures/test_app_harness.dart';
 
 void main() {
   setUpAll(() {
@@ -12,7 +12,7 @@ void main() {
   testWidgets(
     'AppShell uses 2 tabs (no Audio tab) and toggles Theme and Admin Mode',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const CueSheetApp());
+      await tester.pumpWidget(const SeededCueSheetTestApp());
       await tester.pumpAndSettle();
 
       // Verify 2-tab NavigationBar: Hymnbook and Setlists, with no Audio tab.

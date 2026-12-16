@@ -1,7 +1,7 @@
-import '../domain/hymn.dart';
+import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
 
-/// Offline seed catalog of curated choir hymns with keys, tempos, beats,
-/// counts, categories, inline bracketed chord charts, and sample audio slots.
+/// Deterministic in-memory test fixture catalog of choir hymns with keys,
+/// tempos, beats, counts, categories, inline bracketed chords, and audio slots.
 final List<Hymn> sampleHymns = List<Hymn>.unmodifiable(<Hymn>[
   Hymn(
     id: 'hymn-101',

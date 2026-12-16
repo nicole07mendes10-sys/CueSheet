@@ -3,7 +3,7 @@ import 'dart:io';
 import '../../../core/constants/json_parsing.dart';
 import '../../../core/constants/local_json_list_store.dart';
 import '../domain/hymn.dart';
-import 'sample_hymns.dart';
+import 'hymnbook_seed_loader.dart';
 
 /// Persistence contract for loading and saving CueSheet's hymn catalog.
 abstract interface class HymnRepository {
@@ -16,18 +16,23 @@ abstract interface class HymnRepository {
 
 /// Offline JSON-file implementation of [HymnRepository].
 class LocalJsonHymnRepository implements HymnRepository {
-  /// Creates a [LocalJsonHymnRepository] stored in `cuesheet_hymns.json`.
-  LocalJsonHymnRepository({Future<Directory> Function()? directoryProvider}) {
+  /// Creates a [LocalJsonHymnRepository] stored in `cuesheet_hymns.json`,
+  /// merging bundled seed hymns via [seedLoader] without overwriting edits.
+  LocalJsonHymnRepository({
+    Future<Directory> Function()? directoryProvider,
+    HymnbookSeedLoader? seedLoader,
+  }) : _seedLoader = seedLoader ?? const AssetHymnbookSeedLoader() {
     _store = LocalJsonListStore<Hymn>(
       fileName: 'cuesheet_hymns.json',
       fromJson: _fromJsonWithLegacyMigration,
       toJson: (Hymn hymn) => hymn.toJson(),
-      fallbackItems: () => sampleHymns,
+      fallbackItems: () => const <Hymn>[],
       directoryProvider: directoryProvider,
     );
   }
 
   late final LocalJsonListStore<Hymn> _store;
+  final HymnbookSeedLoader _seedLoader;
   bool _migratedLegacyRecordDuringLoad = false;
 
   Hymn _fromJsonWithLegacyMigration(Map<String, Object?> json) {
@@ -42,20 +47,9 @@ class LocalJsonHymnRepository implements HymnRepository {
 
     // Older saved JSON records stored time signatures (e.g. `4/4`) in `beats`.
     // `Hymn.fromJson` strips non-numeric `beats` to `''` and preserves valid
-    // time signatures in `counts`; for built-in sample hymns, restore their
-    // numeric beat and pageNumber defaults when migrating that legacy record.
+    // time signatures in `counts`; persist the cleaned record back to disk.
     if (rawBeats.isNotEmpty && !Hymn.isValidNumericBeats(rawBeats)) {
       _migratedLegacyRecordDuringLoad = true;
-      for (final Hymn sample in sampleHymns) {
-        if (sample.id == decoded.id) {
-          return decoded.copyWith(
-            beats: sample.beats,
-            pageNumber: decoded.pageNumber.isEmpty
-                ? sample.pageNumber
-                : decoded.pageNumber,
-          );
-        }
-      }
     }
     return decoded;
   }
@@ -63,11 +57,21 @@ class LocalJsonHymnRepository implements HymnRepository {
   @override
   Future<List<Hymn>> loadAll() async {
     _migratedLegacyRecordDuringLoad = false;
-    final List<Hymn> loaded = await _store.load();
-    if (_migratedLegacyRecordDuringLoad) {
-      await _store.save(loaded);
+    final List<Hymn> stored = await _store.load();
+    final List<Hymn> cleanedStored = removeLegacySampleHymns(stored);
+    final bool removedLegacySamples = cleanedStored.length != stored.length;
+    final List<Hymn> seedHymns = await _seedLoader.loadSeedHymns();
+    final List<Hymn> merged = mergeHymnCatalogs(
+      storedHymns: cleanedStored,
+      seedHymns: seedHymns,
+    );
+    final bool addedNewSeedHymns = merged.length != cleanedStored.length;
+    if (_migratedLegacyRecordDuringLoad ||
+        removedLegacySamples ||
+        addedNewSeedHymns) {
+      await _store.save(merged);
     }
-    return loaded;
+    return merged;
   }
 
   @override
@@ -78,7 +82,7 @@ class LocalJsonHymnRepository implements HymnRepository {
 class InMemoryHymnRepository implements HymnRepository {
   /// Creates an [InMemoryHymnRepository] seeded with [initialHymns].
   InMemoryHymnRepository({List<Hymn>? initialHymns})
-    : _items = List<Hymn>.of(initialHymns ?? sampleHymns);
+    : _items = List<Hymn>.of(initialHymns ?? const <Hymn>[]);
 
   List<Hymn> _items;
 

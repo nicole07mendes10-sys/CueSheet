@@ -92,13 +92,15 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     _authorController = TextEditingController(text: hymn?.authorOrTune ?? '');
     _keyController = TextEditingController(text: hymn?.musicalKey ?? 'G');
     _tempoController = TextEditingController(
-      text: hymn == null ? '76' : '${hymn.tempoBpm}',
+      text: hymn == null
+          ? '76'
+          : (hymn.tempoBpm > 0 ? '${hymn.tempoBpm}' : ''),
     );
     _beatsController = TextEditingController(
       text: hymn == null ? '' : Hymn.sanitizeNumericBeats(hymn.beats),
     );
     final String existingCount = hymn?.counts.trim() ?? '';
-    _selectedCount = existingCount.isEmpty ? '4 Count' : existingCount;
+    _selectedCount = hymn == null ? '4 Count' : existingCount;
     _versesController = TextEditingController(
       text: hymn == null ? '' : formatHymnVerses(hymn.verses),
     );
@@ -439,7 +441,8 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
     final _ResolvedHymnNumber resolved = _resolveNumberAndCode(
       _numberController.text,
     );
-    final int tempoBpm = int.parse(_tempoController.text.trim());
+    final String rawTempo = _tempoController.text.trim();
+    final int tempoBpm = rawTempo.isEmpty ? 0 : int.parse(rawTempo);
     final List<HymnVerse> parsedVerses = parseHymnVerses(
       _versesController.text,
     );
@@ -526,12 +529,6 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
         'Please enter a valid Tempo (20–260 BPM)',
       );
     }
-    if (_validateRequired(_keyController.text, 'Chord') != null) {
-      return _InvalidFieldTarget(
-        _keyFieldKey,
-        'Please enter a Chord before saving',
-      );
-    }
     if (_validateVerses(_versesController.text) != null) {
       return _InvalidFieldTarget(
         _versesFieldKey,
@@ -604,7 +601,11 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
   }
 
   String? _validateTempo(String? value) {
-    final int? parsed = int.tryParse(value?.trim() ?? '');
+    final String trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return null;
+    }
+    final int? parsed = int.tryParse(trimmed);
     if (parsed == null || parsed < 20 || parsed > 260) {
       return 'Enter 20–260 BPM';
     }
@@ -883,11 +884,14 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                                   key: const Key('editor_counts_dropdown'),
                                   child: DropdownButtonFormField<String>(
                                     key: _countFormFieldKey,
-                                    initialValue: _selectedCount,
+                                    initialValue: _selectedCount.isEmpty
+                                        ? null
+                                        : _selectedCount,
                                     isExpanded: true,
                                     menuMaxHeight: 320,
                                     decoration: const InputDecoration(
                                       labelText: 'Count',
+                                      hintText: 'Optional',
                                     ),
                                     items: <DropdownMenuItem<String>>[
                                       ...countOptions.map(
@@ -929,8 +933,6 @@ class _HymnEditorScreenState extends State<HymnEditorScreen> {
                                       labelText: 'Chord',
                                       hintText: 'G, D, Eb',
                                     ),
-                                    validator: (String? value) =>
-                                        _validateRequired(value, 'Chord'),
                                   ),
                                 ),
                               ),
