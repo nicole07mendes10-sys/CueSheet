@@ -399,6 +399,15 @@ class _SetlistEntryRow extends StatelessWidget {
     final ColorScheme colorScheme = theme.colorScheme;
     final TextTheme textTheme = theme.textTheme;
     final String? note = entry.choirNote;
+    final String cueSummary = hymn == null
+        ? ''
+        : <String>[
+            if (hymn!.hasBeats) 'Beat ${hymn!.beats}',
+            if (hymn!.tempoBpm > 0) '${hymn!.tempoBpm} BPM',
+            if (hymn!.counts.trim().isNotEmpty) hymn!.counts.trim(),
+            if (hymn!.musicalKey.trim().isNotEmpty)
+              'Chord ${hymn!.musicalKey.trim()}',
+          ].join(' · ');
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -500,17 +509,10 @@ class _SetlistEntryRow extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (hymn != null) ...<Widget>[
+                    if (cueSummary.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 2),
                       Text(
-                        <String>[
-                          if (hymn!.hasBeats) 'Beat ${hymn!.beats}',
-                          if (hymn!.tempoBpm > 0) '${hymn!.tempoBpm} BPM',
-                          if (hymn!.counts.trim().isNotEmpty)
-                            hymn!.counts.trim(),
-                          if (hymn!.musicalKey.trim().isNotEmpty)
-                            'Chord ${hymn!.musicalKey.trim()}',
-                        ].join(' · '),
+                        cueSummary,
                         style: textTheme.bodySmall,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

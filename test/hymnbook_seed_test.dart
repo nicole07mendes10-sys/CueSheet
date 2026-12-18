@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -15,8 +16,12 @@ import 'package:cuesheet/features/hymnbook/domain/hymn.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_editor_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymn_reader_screen.dart';
 import 'package:cuesheet/features/hymnbook/presentation/hymnbook_screen.dart';
+import 'package:cuesheet/features/setlists/application/setlist_controller.dart';
 import 'package:cuesheet/features/setlists/data/setlist_repository.dart';
 import 'package:cuesheet/features/setlists/domain/setlist.dart';
+import 'package:cuesheet/features/setlists/domain/setlist_pdf_generator.dart';
+import 'package:cuesheet/features/setlists/presentation/setlist_detail_screen.dart';
+import 'package:cuesheet/features/setlists/presentation/widgets/setlist_entry_picker_sheet.dart';
 
 import 'fixtures/sample_hymns.dart';
 import 'fixtures/sample_setlists.dart';
@@ -693,6 +698,157 @@ void main() {
 
         expect(find.text('Key: Not set'), findsOneWidget);
         expect(find.textContaining('0 BPM'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Lyrics-only seed hymns render cleanly at 360px phone width across SetlistEntryPickerSheet, SetlistDetailScreen, Transpose bar, and SetlistPdfGenerator',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final List<Hymn> seeds =
+            await tester.runAsync(
+              () => const AssetHymnbookSeedLoader().loadSeedHymns(),
+            ) ??
+            const <Hymn>[];
+        expect(seeds.length, 21);
+
+        final HymnbookController hymnbook = HymnbookController(
+          initialHymns: seeds,
+          repository: InMemoryHymnRepository(initialHymns: seeds),
+        );
+        final ServiceSetlist lyricsOnlySetlist = ServiceSetlist(
+          id: 'setlist-lyrics-only',
+          title: 'Sunday Entrance Service',
+          serviceDate: 'Sun, Dec 20, 2026',
+          subtitle: '',
+          entries: const <SetlistEntry>[
+            SetlistEntry(
+              id: 'e-58',
+              hymnId: 'book_58',
+              slot: LiturgicalSlot.entrance,
+            ),
+          ],
+        );
+        final SetlistController setlists = SetlistController(
+          initialSetlists: <ServiceSetlist>[lyricsOnlySetlist],
+          repository: InMemorySetlistRepository(
+            initialSetlists: <ServiceSetlist>[lyricsOnlySetlist],
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: HymnbookScreen(
+                controller: hymnbook,
+                isAdminMode: true,
+                audioPickerService: _NoOpAudioPickerService(),
+                audioPlayerService: _NoOpAudioPlayerService(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('People of God'), findsOneWidget);
+        expect(find.textContaining('0 BPM'), findsNothing);
+        expect(find.text('Chord '), findsNothing);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: HymnEditorScreen(
+              controller: hymnbook,
+              existingHymn: hymnbook.findById('book_58'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('save_hymn_button')), findsOneWidget);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            theme: AppTheme.lightTheme,
+            home: SetlistDetailScreen(
+              setlistId: lyricsOnlySetlist.id,
+              setlistController: setlists,
+              hymnbookController: hymnbook,
+              isAdminMode: true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('People of God'), findsOneWidget);
+        expect(find.text('#58 · p. 36'), findsOneWidget);
+        expect(find.textContaining('0 BPM'), findsNothing);
+        expect(find.text('Chord '), findsNothing);
+        expect(find.text(''), findsNothing);
+
+        // Open SetlistEntryPickerSheet at 360px and pick another lyrics-only seed.
+        await tester.tap(find.byKey(const Key('setlist_add_hymn_button')));
+        await tester.pumpAndSettle();
+        expect(find.byType(SetlistEntryPickerSheet), findsOneWidget);
+        expect(find.textContaining('0 BPM'), findsNothing);
+        await tester.tap(find.byKey(const Key('pick_hymn_book_59')));
+        await tester.pumpAndSettle();
+        expect(find.text('Rejoice Evermore'), findsOneWidget);
+
+        // Open #58 inside HymnReaderScreen at 360px and shift transpose without overflow.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: HymnReaderScreen(
+              hymnId: 'book_58',
+              controller: hymnbook,
+              setlistController: setlists,
+              setlistId: lyricsOnlySetlist.id,
+              initialEntryIndex: 0,
+              isAdminMode: true,
+              preferencesRepository: InMemoryReaderPreferencesRepository(),
+              audioPickerService: _NoOpAudioPickerService(),
+              audioPlayerService: _NoOpAudioPlayerService(),
+              onSaveSetlistTranspose: (int semitones) => setlists
+                  .updateEntryTranspose(lyricsOnlySetlist.id, 'e-58', semitones),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('transpose_up_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Key: +1 st'), findsOneWidget);
+
+        // Verify SetlistPdfGenerator generates valid non-empty PDFs without throwing.
+        final SetlistPdfGenerator generator = SetlistPdfGenerator();
+        final Map<String, Hymn> hymnsById = <String, Hymn>{
+          for (final Hymn hymn in hymnbook.hymns) hymn.id: hymn,
+        };
+        final Uint8List lyricsPdf = await generator.generate(
+          setlist: setlists.findById(lyricsOnlySetlist.id)!,
+          hymnsById: hymnsById,
+          options: const SetlistPdfOptions(
+            version: SetlistPdfVersion.lyricsOnly,
+            includeMusicalCues: true,
+          ),
+        );
+        final Uint8List chordsPdf = await generator.generate(
+          setlist: setlists.findById(lyricsOnlySetlist.id)!,
+          hymnsById: hymnsById,
+          options: const SetlistPdfOptions(
+            version: SetlistPdfVersion.chordsAndLyrics,
+            includeMusicalCues: true,
+          ),
+        );
+        expect(lyricsPdf.length, greaterThan(500));
+        expect(chordsPdf.length, greaterThan(500));
       },
     );
   });

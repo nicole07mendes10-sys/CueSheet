@@ -66,7 +66,15 @@ class _SetlistEntryPickerSheetState extends State<SetlistEntryPickerSheet> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
-                    Text('Add Hymn to Setlist', style: textTheme.titleLarge),
+                    Expanded(
+                      child: Text(
+                        'Add Hymn to Setlist',
+                        style: textTheme.titleLarge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     IconButton(
                       tooltip: 'Close',
                       onPressed: () => Navigator.of(context).pop(),
@@ -185,6 +193,11 @@ class _SetlistEntryPickerSheetState extends State<SetlistEntryPickerSheet> {
                           const SizedBox(height: 8),
                       itemBuilder: (BuildContext context, int index) {
                         final Hymn hymn = matches[index];
+                        final String cueSummary = <String>[
+                          if (hymn.hasBeats) 'Beat ${hymn.beats}',
+                          if (hymn.tempoBpm > 0) '${hymn.tempoBpm} BPM',
+                          if (hymn.counts.trim().isNotEmpty) hymn.counts.trim(),
+                        ].join(' · ');
                         return Card(
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
@@ -230,17 +243,13 @@ class _SetlistEntryPickerSheetState extends State<SetlistEntryPickerSheet> {
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                         ),
-                                        Text(
-                                          <String>[
-                                            if (hymn.hasBeats)
-                                              'Beat ${hymn.beats}',
-                                            if (hymn.tempoBpm > 0)
-                                              '${hymn.tempoBpm} BPM',
-                                            if (hymn.counts.trim().isNotEmpty)
-                                              hymn.counts.trim(),
-                                          ].join(' · '),
-                                          style: textTheme.bodySmall,
-                                        ),
+                                        if (cueSummary.isNotEmpty)
+                                          Text(
+                                            cueSummary,
+                                            style: textTheme.bodySmall,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
                                       ],
                                     ),
                                   ),

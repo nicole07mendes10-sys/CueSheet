@@ -759,22 +759,25 @@ class _HymnReaderScreenState extends State<HymnReaderScreen>
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceBetween,
                                   children: <Widget>[
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: <Widget>[
-                                        Text(
-                                          'Show Chords',
-                                          style: textTheme.titleMedium,
-                                        ),
-                                        Text(
-                                          _showChords
-                                              ? 'Musician view · chords aligned above lyrics'
-                                              : 'Vocalist view · lyrics only',
-                                          style: textTheme.bodySmall,
-                                        ),
-                                      ],
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: <Widget>[
+                                          Text(
+                                            'Show Chords',
+                                            style: textTheme.titleMedium,
+                                          ),
+                                          Text(
+                                            _showChords
+                                                ? 'Musician view · chords aligned above lyrics'
+                                                : 'Vocalist view · lyrics only',
+                                            style: textTheme.bodySmall,
+                                          ),
+                                        ],
+                                      ),
                                     ),
+                                    const SizedBox(width: 12),
                                     Switch.adaptive(
                                       key: const Key('show_chords_switch'),
                                       value: _showChords,
@@ -1309,19 +1312,25 @@ class _HymnHeaderCard extends StatelessWidget {
               const SizedBox(height: 3),
               Text(hymn.authorOrTune, style: textTheme.bodySmall),
             ],
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: <Widget>[
-                if (hymn.hasBeats) _MetaPill(label: 'Beat ${hymn.beats}'),
-                if (hymn.tempoBpm > 0) _MetaPill(label: '${hymn.tempoBpm} BPM'),
-                if (hymn.counts.trim().isNotEmpty)
-                  _MetaPill(label: hymn.counts),
-                if (activeMusicalKey.trim().isNotEmpty)
-                  _MetaPill(label: 'Chord $activeMusicalKey', highlight: true),
-              ],
-            ),
+            if (hymn.hasBeats ||
+                hymn.tempoBpm > 0 ||
+                hymn.counts.trim().isNotEmpty ||
+                activeMusicalKey.trim().isNotEmpty) ...<Widget>[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: <Widget>[
+                  if (hymn.hasBeats) _MetaPill(label: 'Beat ${hymn.beats}'),
+                  if (hymn.tempoBpm > 0)
+                    _MetaPill(label: '${hymn.tempoBpm} BPM'),
+                  if (hymn.counts.trim().isNotEmpty)
+                    _MetaPill(label: hymn.counts),
+                  if (activeMusicalKey.trim().isNotEmpty)
+                    _MetaPill(label: 'Chord $activeMusicalKey', highlight: true),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -1388,33 +1397,37 @@ class _TransposeControlBar extends StatelessWidget {
                 icon: const Icon(Icons.remove, size: 16),
               ),
               const SizedBox(width: 6),
-              Container(
-                key: const Key('transpose_key_pill'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: semitones == 0
-                      ? colorScheme.surfaceContainer
-                      : colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: semitones == 0
-                        ? colorScheme.outlineVariant
-                        : colorScheme.primary.withValues(alpha: 0.35),
+              Flexible(
+                child: Container(
+                  key: const Key('transpose_key_pill'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
                   ),
-                ),
-                child: Text(
-                  activeKey.trim().isNotEmpty
-                      ? 'Key: $activeKey$offsetLabel'
-                      : (semitones == 0
-                            ? 'Key: Not set'
-                            : 'Key: ${semitones > 0 ? '+$semitones' : '$semitones'} st'),
-                  style: AppTypography.chordStyle(
-                    semitones == 0
-                        ? colorScheme.onSurface
-                        : colorScheme.onPrimaryContainer,
+                  decoration: BoxDecoration(
+                    color: semitones == 0
+                        ? colorScheme.surfaceContainer
+                        : colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: semitones == 0
+                          ? colorScheme.outlineVariant
+                          : colorScheme.primary.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    activeKey.trim().isNotEmpty
+                        ? 'Key: $activeKey$offsetLabel'
+                        : (semitones == 0
+                              ? 'Key: Not set'
+                              : 'Key: ${semitones > 0 ? '+$semitones' : '$semitones'} st'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.chordStyle(
+                      semitones == 0
+                          ? colorScheme.onSurface
+                          : colorScheme.onPrimaryContainer,
+                    ),
                   ),
                 ),
               ),
